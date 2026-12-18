@@ -1,0 +1,17 @@
+build/
+install/
+log/
+
+# C++ tooling
+compile_commands.json
+.cache/
+
+# Python bytecode (from launch files and tests)
+__pycache__/
+*.pyc
+
+# Editors and IDEs
+.vscode/
+.idea/
+*.swp
+*~
