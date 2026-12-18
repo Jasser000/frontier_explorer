@@ -14,6 +14,9 @@
 
 #include "frontier_explorer/explorer_node.hpp"
 
+#include <chrono>
+#include <memory>
+
 #include "rclcpp_components/register_node_macro.hpp"
 
 namespace frontier_explorer
@@ -22,7 +25,66 @@ namespace frontier_explorer
 ExplorerNode::ExplorerNode(const rclcpp::NodeOptions & options)
 : rclcpp::Node("frontier_explorer", options)
 {
-  RCLCPP_INFO(get_logger(), "Frontier explorer started");
+  declareParameters();
+
+  // The map is latched by SLAM: subscribe TRANSIENT_LOCAL to get the last map immediately.
+  auto map_qos = rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable();
+  map_sub_ = create_subscription<nav_msgs::msg::OccupancyGrid>(
+    map_topic_, map_qos,
+    [this](nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg) {mapCallback(msg);});
+
+  // create_timer uses the node clock, so it follows /clock when use_sim_time is true.
+  const auto period = std::chrono::duration<double>(1.0 / planner_frequency_);
+  timer_ = create_timer(period, [this]() {explorationStep();});
+
+  RCLCPP_INFO(
+    get_logger(), "Frontier explorer started (map: '%s', frames: '%s' -> '%s', %.2f Hz)",
+    map_topic_.c_str(), global_frame_.c_str(), robot_base_frame_.c_str(), planner_frequency_);
+}
+
+void ExplorerNode::declareParameters()
+{
+  rcl_interfaces::msg::ParameterDescriptor read_only;
+  read_only.read_only = true;
+
+  read_only.description = "Occupancy grid topic published by SLAM";
+  map_topic_ = declare_parameter("map_topic", "map", read_only);
+
+  read_only.description = "Fixed frame of the map, used for goals";
+  global_frame_ = declare_parameter("global_frame", "map", read_only);
+
+  read_only.description = "Robot base frame, as configured in Nav2";
+  robot_base_frame_ = declare_parameter("robot_base_frame", "base_link", read_only);
+
+  rcl_interfaces::msg::ParameterDescriptor frequency_desc;
+  frequency_desc.description = "How often the exploration loop runs [Hz]";
+  frequency_desc.read_only = true;
+  frequency_desc.floating_point_range.resize(1);
+  frequency_desc.floating_point_range[0].from_value = 0.1;
+  frequency_desc.floating_point_range[0].to_value = 10.0;
+  planner_frequency_ = declare_parameter("planner_frequency", 1.0, frequency_desc);
+}
+
+void ExplorerNode::mapCallback(nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg)
+{
+  if (msg->header.frame_id != global_frame_) {
+    RCLCPP_WARN_ONCE(
+      get_logger(), "Map frame '%s' differs from global_frame '%s'",
+      msg->header.frame_id.c_str(), global_frame_.c_str());
+  }
+  map_ = msg;
+}
+
+void ExplorerNode::explorationStep()
+{
+  if (!map_) {
+    RCLCPP_INFO_THROTTLE(
+      get_logger(), *get_clock(), 5000, "Waiting for map on '%s'...", map_topic_.c_str());
+    return;
+  }
+  RCLCPP_INFO_THROTTLE(
+    get_logger(), *get_clock(), 5000, "Map: %u x %u cells, %.3f m/cell",
+    map_->info.width, map_->info.height, map_->info.resolution);
 }
 
 }  // namespace frontier_explorer
