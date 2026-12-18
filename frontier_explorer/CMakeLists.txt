@@ -19,6 +19,16 @@ find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
 
+# --- Pure C++ frontier search ---------------------------
+add_library(frontier_search SHARED
+  src/frontier_search.cpp
+)
+target_compile_features(frontier_search PUBLIC cxx_std_17)
+target_include_directories(frontier_search PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
+)
+
 add_library(${PROJECT_NAME} SHARED
   src/explorer_node.cpp
 )
@@ -29,6 +39,7 @@ target_include_directories(${PROJECT_NAME} PUBLIC
 )
 
 target_link_libraries(${PROJECT_NAME} PUBLIC
+  frontier_search
   rclcpp::rclcpp
   rclcpp_action::rclcpp_action
   ${nav_msgs_TARGETS}
@@ -53,7 +64,7 @@ rclcpp_components_register_node(${PROJECT_NAME}
 
 # --- Install ----------------------------------------------------------------
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
-install(TARGETS ${PROJECT_NAME}
+install(TARGETS frontier_search ${PROJECT_NAME}
   EXPORT export_${PROJECT_NAME}
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
@@ -71,7 +82,10 @@ if(BUILD_TESTING)
   # a copyright and license is added to all source files
   set(ament_cmake_cpplint_FOUND TRUE)
   ament_lint_auto_find_test_dependencies()
-endif()
+#   find_package(ament_cmake_gtest REQUIRED)
+#   ament_add_gtest(test_frontier_search test/test_frontier_search.cpp)
+#   target_link_libraries(test_frontier_search frontier_search)
+ endif()
 
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
 ament_export_dependencies(
