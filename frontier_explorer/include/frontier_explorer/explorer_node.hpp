@@ -15,6 +15,9 @@
 #ifndef FRONTIER_EXPLORER__EXPLORER_NODE_HPP_
 #define FRONTIER_EXPLORER__EXPLORER_NODE_HPP_
 
+#include <string>
+
+#include "nav_msgs/msg/occupancy_grid.hpp"
 #include "rclcpp/rclcpp.hpp"
 
 namespace frontier_explorer
@@ -24,6 +27,24 @@ class ExplorerNode : public rclcpp::Node
 {
 public:
   explicit ExplorerNode(const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
+
+private:
+  void declareParameters();
+  void mapCallback(nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg);
+  void explorationStep();
+
+  // Parameters
+  std::string map_topic_;
+  std::string global_frame_;
+  std::string robot_base_frame_;
+  double planner_frequency_{1.0};
+
+  // ROS interfaces
+  rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr map_sub_;
+  rclcpp::TimerBase::SharedPtr timer_;
+
+  // State
+  nav_msgs::msg::OccupancyGrid::ConstSharedPtr map_;
 };
 
 }  // namespace frontier_explorer
