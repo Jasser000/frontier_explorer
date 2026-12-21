@@ -18,6 +18,7 @@
 #include <memory>
 
 #include "rclcpp_components/register_node_macro.hpp"
+#include "tf2/exceptions.h"
 
 namespace frontier_explorer
 {
@@ -33,6 +34,9 @@ ExplorerNode::ExplorerNode(const rclcpp::NodeOptions & options)
     map_topic_, map_qos,
     [this](nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg) {mapCallback(msg);});
 
+  tf_buffer_ = std::make_unique<tf2_ros::Buffer>(get_clock());
+  tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_buffer_);
+
   // create_timer uses the node clock, so it follows /clock when use_sim_time is true.
   const auto period = std::chrono::duration<double>(1.0 / planner_frequency_);
   timer_ = create_timer(period, [this]() {explorationStep();});
@@ -40,6 +44,26 @@ ExplorerNode::ExplorerNode(const rclcpp::NodeOptions & options)
   RCLCPP_INFO(
     get_logger(), "Frontier explorer started (map: '%s', frames: '%s' -> '%s', %.2f Hz)",
     map_topic_.c_str(), global_frame_.c_str(), robot_base_frame_.c_str(), planner_frequency_);
+}
+
+std::optional<geometry_msgs::msg::Pose> ExplorerNode::getRobotPose()
+{
+  try {
+    // TimePointZero = "latest available": avoids extrapolation errors with slow SLAM TF.
+    const auto tf = tf_buffer_->lookupTransform(
+      global_frame_, robot_base_frame_, tf2::TimePointZero);
+    geometry_msgs::msg::Pose pose;
+    pose.position.x = tf.transform.translation.x;
+    pose.position.y = tf.transform.translation.y;
+    pose.position.z = tf.transform.translation.z;
+    pose.orientation = tf.transform.rotation;
+    return pose;
+  } catch (const tf2::TransformException & ex) {
+    RCLCPP_WARN_THROTTLE(
+      get_logger(), *get_clock(), 5000, "Waiting for transform %s -> %s: %s",
+      global_frame_.c_str(), robot_base_frame_.c_str(), ex.what());
+    return std::nullopt;
+  }
 }
 
 void ExplorerNode::declareParameters()
@@ -82,10 +106,15 @@ void ExplorerNode::explorationStep()
       get_logger(), *get_clock(), 5000, "Waiting for map on '%s'...", map_topic_.c_str());
     return;
   }
+  const auto robot = getRobotPose();
+  if (!robot) {
+    return;
+  }
   RCLCPP_INFO_THROTTLE(
-    get_logger(), *get_clock(), 5000, "Map: %u x %u cells, %.3f m/cell",
-    map_->info.width, map_->info.height, map_->info.resolution);
+    get_logger(), *get_clock(), 5000, "Robot at (%.2f, %.2f) in '%s'",
+    robot->position.x, robot->position.y, global_frame_.c_str());
 }
+
 
 }  // namespace frontier_explorer
 

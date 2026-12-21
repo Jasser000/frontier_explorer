@@ -16,6 +16,12 @@
 #define FRONTIER_EXPLORER__EXPLORER_NODE_HPP_
 
 #include <string>
+#include <memory>
+#include <optional>
+
+#include "geometry_msgs/msg/pose.hpp"
+#include "tf2_ros/buffer.h"
+#include "tf2_ros/transform_listener.h"
 
 #include "nav_msgs/msg/occupancy_grid.hpp"
 #include "rclcpp/rclcpp.hpp"
@@ -33,6 +39,9 @@ private:
   void mapCallback(nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg);
   void explorationStep();
 
+  // Robot pose
+  std::optional<geometry_msgs::msg::Pose> getRobotPose();
+
   // Parameters
   std::string map_topic_;
   std::string global_frame_;
@@ -42,6 +51,9 @@ private:
   // ROS interfaces
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr map_sub_;
   rclcpp::TimerBase::SharedPtr timer_;
+  std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
+  std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
+
 
   // State
   nav_msgs::msg::OccupancyGrid::ConstSharedPtr map_;
