@@ -18,8 +18,12 @@
 #include <string>
 #include <memory>
 #include <optional>
+#include <vector>
 
 #include "geometry_msgs/msg/pose.hpp"
+
+#include "frontier_explorer/frontier_search.hpp"
+
 #include "tf2_ros/buffer.h"
 #include "tf2_ros/transform_listener.h"
 
@@ -47,6 +51,8 @@ private:
   std::string global_frame_;
   std::string robot_base_frame_;
   double planner_frequency_{1.0};
+  FrontierSearchParams search_params_;
+
 
   // ROS interfaces
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr map_sub_;

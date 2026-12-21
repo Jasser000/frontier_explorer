@@ -22,6 +22,23 @@
 
 namespace frontier_explorer
 {
+namespace
+{
+
+/// Copy a ROS occupancy grid into the ROS-free GridMap used by the algorithm.
+GridMap toGridMap(const nav_msgs::msg::OccupancyGrid & msg)
+{
+  GridMap map;
+  map.width = msg.info.width;
+  map.height = msg.info.height;
+  map.resolution = msg.info.resolution;
+  map.origin_x = msg.info.origin.position.x;
+  map.origin_y = msg.info.origin.position.y;
+  map.data = msg.data;
+  return map;
+}
+
+}  // namespace
 
 ExplorerNode::ExplorerNode(const rclcpp::NodeOptions & options)
 : rclcpp::Node("frontier_explorer", options)
@@ -87,6 +104,12 @@ void ExplorerNode::declareParameters()
   frequency_desc.floating_point_range[0].from_value = 0.1;
   frequency_desc.floating_point_range[0].to_value = 10.0;
   planner_frequency_ = declare_parameter("planner_frequency", 1.0, frequency_desc);
+
+  // Frontier search
+  search_params_.free_threshold = declare_parameter("free_threshold", 25);
+  search_params_.min_frontier_size =
+    static_cast<std::size_t>(declare_parameter("min_frontier_size", 5));
+
 }
 
 void ExplorerNode::mapCallback(nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg)
@@ -110,9 +133,12 @@ void ExplorerNode::explorationStep()
   if (!robot) {
     return;
   }
+  const GridMap grid = toGridMap(*map_);
+  const Point2D robot_xy{robot->position.x, robot->position.y};
+  const auto frontiers = findFrontiers(grid, robot_xy, search_params_);
   RCLCPP_INFO_THROTTLE(
-    get_logger(), *get_clock(), 5000, "Robot at (%.2f, %.2f) in '%s'",
-    robot->position.x, robot->position.y, global_frame_.c_str());
+    get_logger(), *get_clock(), 5000, "%zu frontiers found", frontiers.size());
+
 }
 
 
