@@ -15,20 +15,18 @@
 #ifndef FRONTIER_EXPLORER__EXPLORER_NODE_HPP_
 #define FRONTIER_EXPLORER__EXPLORER_NODE_HPP_
 
-#include <string>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
-#include "geometry_msgs/msg/pose.hpp"
-
 #include "frontier_explorer/frontier_search.hpp"
-
-#include "tf2_ros/buffer.h"
-#include "tf2_ros/transform_listener.h"
-
+#include "geometry_msgs/msg/pose.hpp"
 #include "nav_msgs/msg/occupancy_grid.hpp"
 #include "rclcpp/rclcpp.hpp"
+#include "tf2_ros/buffer.h"
+#include "tf2_ros/transform_listener.h"
+#include "visualization_msgs/msg/marker_array.hpp"
 
 namespace frontier_explorer
 {
@@ -46,16 +44,21 @@ private:
   // Robot pose
   std::optional<geometry_msgs::msg::Pose> getRobotPose();
 
+  // Visualisation
+  void publishMarkers(const std::vector<Frontier> & frontiers, const Frontier * selected);
+
   // Parameters
   std::string map_topic_;
   std::string global_frame_;
   std::string robot_base_frame_;
   double planner_frequency_{1.0};
   FrontierSearchParams search_params_;
+  bool visualize_{true};
 
 
   // ROS interfaces
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr map_sub_;
+  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr marker_pub_;
   rclcpp::TimerBase::SharedPtr timer_;
   std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
   std::shared_ptr<tf2_ros::TransformListener> tf_listener_;

@@ -53,6 +53,7 @@ ExplorerNode::ExplorerNode(const rclcpp::NodeOptions & options)
 
   tf_buffer_ = std::make_unique<tf2_ros::Buffer>(get_clock());
   tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_buffer_);
+  marker_pub_ = create_publisher<visualization_msgs::msg::MarkerArray>("~/frontiers", 10);
 
   // create_timer uses the node clock, so it follows /clock when use_sim_time is true.
   const auto period = std::chrono::duration<double>(1.0 / planner_frequency_);
@@ -109,6 +110,7 @@ void ExplorerNode::declareParameters()
   search_params_.free_threshold = declare_parameter("free_threshold", 25);
   search_params_.min_frontier_size =
     static_cast<std::size_t>(declare_parameter("min_frontier_size", 5));
+  visualize_ = declare_parameter("visualize", true);
 
 }
 
@@ -139,8 +141,68 @@ void ExplorerNode::explorationStep()
   RCLCPP_INFO_THROTTLE(
     get_logger(), *get_clock(), 5000, "%zu frontiers found", frontiers.size());
 
+  if (visualize_) {
+    publishMarkers(frontiers, nullptr);
+  }
 }
 
+void ExplorerNode::publishMarkers(
+  const std::vector<Frontier> & frontiers,
+  const Frontier * selected)
+{
+  visualization_msgs::msg::MarkerArray array;
+  const auto stamp = now();
+
+  visualization_msgs::msg::Marker clear;
+  clear.action = visualization_msgs::msg::Marker::DELETEALL;
+  array.markers.push_back(clear);
+
+  const double scale = map_ ? map_->info.resolution : 0.05;
+  int id = 0;
+  for (const auto & f : frontiers) {
+    const bool is_selected = (&f == selected);
+
+    visualization_msgs::msg::Marker cells;
+    cells.header.frame_id = global_frame_;
+    cells.header.stamp = stamp;
+    cells.ns = "frontier_cells";
+    cells.id = id;
+    cells.type = visualization_msgs::msg::Marker::POINTS;
+    cells.action = visualization_msgs::msg::Marker::ADD;
+    cells.pose.orientation.w = 1.0;
+    cells.scale.x = scale;
+    cells.scale.y = scale;
+    // green = selected, blue = candidate
+    cells.color.g = is_selected ? 1.0f : 0.0f;
+    cells.color.b = is_selected ? 0.0f : 1.0f;
+    cells.color.a = 1.0f;
+    for (const auto & c : f.cells) {
+      geometry_msgs::msg::Point p;
+      p.x = c.x;
+      p.y = c.y;
+      cells.points.push_back(p);
+    }
+    array.markers.push_back(cells);
+
+    visualization_msgs::msg::Marker goal;
+    goal.header = cells.header;
+    goal.ns = "frontier_goals";
+    goal.id = id;
+    goal.type = visualization_msgs::msg::Marker::SPHERE;
+    goal.action = visualization_msgs::msg::Marker::ADD;
+    goal.pose.position.x = f.goal.x;
+    goal.pose.position.y = f.goal.y;
+    goal.pose.orientation.w = 1.0;
+    const double size = is_selected ? 0.3 : 0.15;
+    goal.scale.x = size;
+    goal.scale.y = size;
+    goal.scale.z = size;
+    goal.color = cells.color;
+    array.markers.push_back(goal);
+    ++id;
+  }
+  marker_pub_->publish(array);
+}
 
 }  // namespace frontier_explorer
 
