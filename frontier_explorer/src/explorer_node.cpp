@@ -292,6 +292,9 @@ void ExplorerNode::onResult(uint64_t seq, const GoalHandle::WrappedResult & resu
 
   switch (result.code) {
     case rclcpp_action::ResultCode::SUCCEEDED:
+      // If this frontier is still there although the robot stands on it, the sensor
+      // cannot see it (e.g. closer than the lidar's minimum range): never come back.
+      blacklist_.push_back(current_goal_);
       RCLCPP_INFO(get_logger(), "Goal reached");
       break;
     case rclcpp_action::ResultCode::ABORTED:
