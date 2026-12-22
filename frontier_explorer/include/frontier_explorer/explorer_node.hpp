@@ -65,12 +65,14 @@ private:
   // Goal selection and navigation
   std::optional<Candidate> selectFrontier(
     const std::vector<Frontier> & frontiers, const GridMap & grid, const Point2D & robot);
-  void sendGoal(const geometry_msgs::msg::Pose & target);
+  void sendGoal(const geometry_msgs::msg::Pose & target, const geometry_msgs::msg::Pose & robot);
   void onGoalResponse(uint64_t seq, const GoalHandle::SharedPtr & handle);
   void onFeedback(uint64_t seq, const std::shared_ptr<const NavigateToPose::Feedback> & feedback);
   void onResult(uint64_t seq, const GoalHandle::WrappedResult & result);
 
   // Exploration loop helpers
+  void checkProgress(const geometry_msgs::msg::Pose & robot);
+  void cancelCurrentGoal();
   bool isBlacklisted(const Point2D & p) const;
   void blacklist(const Point2D & p, const std::string & reason);
 
@@ -88,6 +90,7 @@ private:
   std::string navigate_action_;
   std::string behavior_tree_;
   double blacklist_radius_{0.5};
+  double progress_timeout_{30.0};
 
 
   // ROS interfaces
@@ -98,13 +101,14 @@ private:
   std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
   std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
 
-
   // State
   State state_{State::kExploring};
   nav_msgs::msg::OccupancyGrid::ConstSharedPtr map_;
   GoalHandle::SharedPtr goal_handle_;
   uint64_t goal_seq_{0};        // identifies the current goal; stale callbacks are ignored
   Point2D current_goal_;
+  geometry_msgs::msg::Pose last_progress_pose_;
+  rclcpp::Time last_progress_time_;
   std::vector<Point2D> blacklist_;
 
 };

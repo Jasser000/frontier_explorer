@@ -49,6 +49,10 @@ double distance2D(const Point2D & a, const Point2D & b)
   return std::hypot(a.x - b.x, a.y - b.y);
 }
 
+double distance2D(const geometry_msgs::msg::Pose & a, const geometry_msgs::msg::Pose & b)
+{
+  return std::hypot(a.position.x - b.position.x, a.position.y - b.position.y);
+}
 
 /// Goal pose on a frontier, facing the direction of travel (a frontier has no heading).
 geometry_msgs::msg::Pose makeGoalPose(const Point2D & goal, const geometry_msgs::msg::Pose & robot)
@@ -151,6 +155,7 @@ void ExplorerNode::declareParameters()
 
   // Exploration loop
   blacklist_radius_ = declare_parameter("blacklist_radius", 0.5);
+  progress_timeout_ = declare_parameter("progress_timeout", 30.0);
 
 
 }
@@ -191,13 +196,14 @@ void ExplorerNode::explorationStep()
     return;
   }
   if (state_ == State::kNavigating) {
-    return;  // wait for the result callback
+    checkProgress(*robot);
+    return;  // keep driving, or choose a new goal in the next cycle
   }
   if (!best) {
     RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 5000, "No reachable frontier");
     return;
   }
-  sendGoal(makeGoalPose(best->goal, *robot));
+  sendGoal(makeGoalPose(best->goal, *robot), *robot);
   state_ = State::kNavigating;
 
 }
@@ -230,7 +236,8 @@ std::optional<ExplorerNode::Candidate> ExplorerNode::selectFrontier(
   return best;
 }
 
-void ExplorerNode::sendGoal(const geometry_msgs::msg::Pose & target)
+void ExplorerNode::sendGoal(
+  const geometry_msgs::msg::Pose & target, const geometry_msgs::msg::Pose & robot)
 {
   NavigateToPose::Goal nav_goal;
   nav_goal.pose.header.frame_id = global_frame_;
@@ -253,6 +260,8 @@ void ExplorerNode::sendGoal(const geometry_msgs::msg::Pose & target)
   nav_client_->async_send_goal(nav_goal, options);
 
   current_goal_ = Point2D{target.position.x, target.position.y};
+  last_progress_pose_ = robot;
+  last_progress_time_ = now();
   RCLCPP_INFO(get_logger(), "New goal: (%.2f, %.2f)", target.position.x, target.position.y);
 }
 
@@ -310,6 +319,30 @@ void ExplorerNode::onResult(uint64_t seq, const GoalHandle::WrappedResult & resu
   }
   if (state_ == State::kNavigating) {
     state_ = State::kExploring;
+  }
+}
+
+void ExplorerNode::checkProgress(const geometry_msgs::msg::Pose & robot)
+{
+  constexpr double kMinProgress = 0.1;  // [m]
+  if (distance2D(robot, last_progress_pose_) > kMinProgress) {
+    last_progress_pose_ = robot;
+    last_progress_time_ = now();
+    return;
+  }
+  if ((now() - last_progress_time_).seconds() > progress_timeout_) {
+    blacklist(current_goal_, "no progress for " + std::to_string(progress_timeout_) + " s");
+    cancelCurrentGoal();
+    state_ = State::kExploring;
+  }
+}
+
+void ExplorerNode::cancelCurrentGoal()
+{
+  ++goal_seq_;  // ignore every callback of the goal we are canceling
+  if (goal_handle_) {
+    nav_client_->async_cancel_goal(goal_handle_);
+    goal_handle_.reset();
   }
 }
 
