@@ -70,6 +70,11 @@ private:
   void onFeedback(uint64_t seq, const std::shared_ptr<const NavigateToPose::Feedback> & feedback);
   void onResult(uint64_t seq, const GoalHandle::WrappedResult & result);
 
+  // Exploration loop helpers
+  bool isBlacklisted(const Point2D & p) const;
+  void blacklist(const Point2D & p, const std::string & reason);
+
+
   // Parameters
   std::string map_topic_;
   std::string global_frame_;
@@ -82,6 +87,7 @@ private:
   double min_goal_distance_{0.75};
   std::string navigate_action_;
   std::string behavior_tree_;
+  double blacklist_radius_{0.5};
 
 
   // ROS interfaces
@@ -99,6 +105,7 @@ private:
   GoalHandle::SharedPtr goal_handle_;
   uint64_t goal_seq_{0};        // identifies the current goal; stale callbacks are ignored
   Point2D current_goal_;
+  std::vector<Point2D> blacklist_;
 
 };
 

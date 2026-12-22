@@ -27,6 +27,7 @@
 
 namespace frontier_explorer
 {
+
 namespace
 {
 
@@ -42,6 +43,12 @@ GridMap toGridMap(const nav_msgs::msg::OccupancyGrid & msg)
   map.data = msg.data;
   return map;
 }
+
+double distance2D(const Point2D & a, const Point2D & b)
+{
+  return std::hypot(a.x - b.x, a.y - b.y);
+}
+
 
 /// Goal pose on a frontier, facing the direction of travel (a frontier has no heading).
 geometry_msgs::msg::Pose makeGoalPose(const Point2D & goal, const geometry_msgs::msg::Pose & robot)
@@ -142,6 +149,9 @@ void ExplorerNode::declareParameters()
   navigate_action_ = declare_parameter("navigate_to_pose_action", "navigate_to_pose", read_only);
   behavior_tree_ = declare_parameter("behavior_tree", "");
 
+  // Exploration loop
+  blacklist_radius_ = declare_parameter("blacklist_radius", 0.5);
+
 
 }
 
@@ -206,6 +216,9 @@ std::optional<ExplorerNode::Candidate> ExplorerNode::selectFrontier(
       continue;
     }
     const Point2D goal = *goal_cell;
+    if (isBlacklisted(goal)) {
+      continue;
+    }
 
     // Lower cost is better: close frontiers are cheap, long frontiers promise more area.
     const double length = static_cast<double>(f.size()) * grid.resolution;
@@ -250,7 +263,10 @@ void ExplorerNode::onGoalResponse(uint64_t seq, const GoalHandle::SharedPtr & ha
   }
   if (!handle) {
     RCLCPP_WARN(get_logger(), "Goal was rejected by Nav2");
-    state_ = State::kExploring;
+    blacklist(current_goal_, "rejected");
+    if (state_ == State::kNavigating) {
+      state_ = State::kExploring;
+    }
     return;
   }
   goal_handle_ = handle;
@@ -273,12 +289,14 @@ void ExplorerNode::onResult(uint64_t seq, const GoalHandle::WrappedResult & resu
     return;  // result of a goal we replaced (Nav2 reports it as aborted/canceled)
   }
   goal_handle_.reset();
+
   switch (result.code) {
     case rclcpp_action::ResultCode::SUCCEEDED:
       RCLCPP_INFO(get_logger(), "Goal reached");
       break;
     case rclcpp_action::ResultCode::ABORTED:
-      RCLCPP_WARN(get_logger(), "Goal aborted, Nav2 error %u", result.result->error_code);
+      blacklist(
+        current_goal_, "aborted, Nav2 error " + std::to_string(result.result->error_code));
       break;
     case rclcpp_action::ResultCode::CANCELED:
       RCLCPP_INFO(get_logger(), "Goal canceled");
@@ -287,7 +305,25 @@ void ExplorerNode::onResult(uint64_t seq, const GoalHandle::WrappedResult & resu
       RCLCPP_WARN(get_logger(), "Unknown goal result");
       break;
   }
-  state_ = State::kExploring;
+  if (state_ == State::kNavigating) {
+    state_ = State::kExploring;
+  }
+}
+
+bool ExplorerNode::isBlacklisted(const Point2D & p) const
+{
+  for (const auto & b : blacklist_) {
+    if (distance2D(p, b) < blacklist_radius_) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void ExplorerNode::blacklist(const Point2D & p, const std::string & reason)
+{
+  blacklist_.push_back(p);
+  RCLCPP_WARN(get_logger(), "Blacklisted goal (%.2f, %.2f): %s", p.x, p.y, reason.c_str());
 }
 
 void ExplorerNode::publishMarkers(
@@ -305,6 +341,7 @@ void ExplorerNode::publishMarkers(
   int id = 0;
   for (const auto & f : frontiers) {
     const bool is_selected = (&f == selected);
+    const bool is_blacklisted = isBlacklisted(f.goal);
 
     visualization_msgs::msg::Marker cells;
     cells.header.frame_id = global_frame_;
@@ -316,9 +353,10 @@ void ExplorerNode::publishMarkers(
     cells.pose.orientation.w = 1.0;
     cells.scale.x = scale;
     cells.scale.y = scale;
-    // green = selected, blue = candidate
+    // green = selected, red = blacklisted, blue = candidate
+    cells.color.r = is_blacklisted ? 1.0f : 0.0f;
     cells.color.g = is_selected ? 1.0f : 0.0f;
-    cells.color.b = is_selected ? 0.0f : 1.0f;
+    cells.color.b = (!is_selected && !is_blacklisted) ? 1.0f : 0.0f;
     cells.color.a = 1.0f;
     for (const auto & c : f.cells) {
       geometry_msgs::msg::Point p;
