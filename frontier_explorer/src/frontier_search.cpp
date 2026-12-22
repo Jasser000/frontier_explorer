@@ -14,8 +14,10 @@
 
 #include "frontier_explorer/frontier_search.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <queue>
 #include <utility>
 #include <vector>
@@ -209,6 +211,35 @@ std::vector<Frontier> findFrontiers(
     }
   }
   return frontiers;
+}
+
+std::optional<Point2D> pickGoal(const Frontier & frontier, const GoalConstraints & constraints)
+{
+  std::vector<Point2D> cells = frontier.cells;
+  const Point2D c = frontier.centroid;
+  std::sort(
+    cells.begin(), cells.end(), [&c](const Point2D & a, const Point2D & b) {
+      return std::hypot(a.x - c.x, a.y - c.y) < std::hypot(b.x - c.x, b.y - c.y);
+    });
+  for (const auto & cell : cells) {
+    const Point2D & r = constraints.robot;
+    if (std::hypot(cell.x - r.x, cell.y - r.y) < constraints.min_distance) {
+      continue;
+    }
+    if (constraints.costmap) {
+      unsigned int mx = 0;
+      unsigned int my = 0;
+      if (!constraints.costmap->worldToMap(cell.x, cell.y, mx, my)) {
+        continue;
+      }
+      const int8_t cost = constraints.costmap->value(mx, my);
+      if (cost < 0 || cost > constraints.max_cost) {
+        continue;
+      }
+    }
+    return cell;
+  }
+  return std::nullopt;
 }
 
 }  // namespace frontier_explorer
