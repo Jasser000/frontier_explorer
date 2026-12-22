@@ -17,6 +17,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 // This header has no ROS dependency on purpose: the algorithm can be unit tested
@@ -82,6 +83,18 @@ struct Frontier
 std::vector<Frontier> findFrontiers(
   const GridMap & map, const Point2D & robot, const FrontierSearchParams & params);
 
-}  // namespace frontier_explorer
+/// Rules a goal point must satisfy. Leave `costmap` null to skip the cost check.
+struct GoalConstraints
+{
+  Point2D robot;                     // current robot position [m]
+  double min_distance{0.0};          // goals closer to the robot are useless [m]
+  const GridMap * costmap{nullptr};  // optional Nav2 costmap (0..100, -1 unknown)
+  int max_cost{100};                 // highest acceptable costmap value
+};
 
+/// The frontier cell closest to the centroid that satisfies `constraints`.
+/// Empty when no cell of this frontier is acceptable.
+std::optional<Point2D> pickGoal(const Frontier & frontier, const GoalConstraints & constraints);
+
+}  // namespace frontier_explorer
 #endif  // FRONTIER_EXPLORER__FRONTIER_SEARCH_HPP_
