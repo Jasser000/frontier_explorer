@@ -181,6 +181,7 @@ void ExplorerNode::explorationStep()
   if (!robot) {
     return;
   }
+
   const GridMap grid = toGridMap(*map_);
   const Point2D robot_xy{robot->position.x, robot->position.y};
   const auto frontiers = findFrontiers(grid, robot_xy, search_params_);
@@ -197,7 +198,25 @@ void ExplorerNode::explorationStep()
   }
   if (state_ == State::kNavigating) {
     checkProgress(*robot);
-    return;  // keep driving, or choose a new goal in the next cycle
+    // Is the frontier we are driving to still there? The map may already have
+    // revealed it from a distance; then there is no need to drive all the way.
+    bool goal_still_frontier = false;
+    for (const auto & f : frontiers) {
+      for (const auto & c : f.cells) {
+        if (distance2D(c, current_goal_) < blacklist_radius_) {
+          goal_still_frontier = true;
+          break;
+        }
+      }
+      if (goal_still_frontier) {
+        break;
+      }
+    }
+    if (goal_still_frontier || state_ != State::kNavigating) {
+      return;
+    }
+    RCLCPP_INFO(get_logger(), "Current frontier is explored, choosing a new goal");
+    state_ = State::kExploring;
   }
   if (!best) {
     RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 5000, "No reachable frontier");
