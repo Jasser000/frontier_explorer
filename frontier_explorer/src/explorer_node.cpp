@@ -21,7 +21,9 @@
 #include <vector>
 
 #include "rclcpp_components/register_node_macro.hpp"
+#include "tf2/LinearMath/Quaternion.h"
 #include "tf2/exceptions.h"
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 namespace frontier_explorer
 {
@@ -41,6 +43,18 @@ GridMap toGridMap(const nav_msgs::msg::OccupancyGrid & msg)
   return map;
 }
 
+/// Goal pose on a frontier, facing the direction of travel (a frontier has no heading).
+geometry_msgs::msg::Pose makeGoalPose(const Point2D & goal, const geometry_msgs::msg::Pose & robot)
+{
+  geometry_msgs::msg::Pose pose;
+  pose.position.x = goal.x;
+  pose.position.y = goal.y;
+  tf2::Quaternion q;
+  q.setRPY(0.0, 0.0, std::atan2(goal.y - robot.position.y, goal.x - robot.position.x));
+  pose.orientation = tf2::toMsg(q);
+  return pose;
+}
+
 }  // namespace
 
 ExplorerNode::ExplorerNode(const rclcpp::NodeOptions & options)
@@ -56,7 +70,10 @@ ExplorerNode::ExplorerNode(const rclcpp::NodeOptions & options)
 
   tf_buffer_ = std::make_unique<tf2_ros::Buffer>(get_clock());
   tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_buffer_);
+
   marker_pub_ = create_publisher<visualization_msgs::msg::MarkerArray>("~/frontiers", 10);
+
+  nav_client_ = rclcpp_action::create_client<NavigateToPose>(this, navigate_action_);
 
   // create_timer uses the node clock, so it follows /clock when use_sim_time is true.
   const auto period = std::chrono::duration<double>(1.0 / planner_frequency_);
@@ -120,6 +137,11 @@ void ExplorerNode::declareParameters()
   size_weight_ = declare_parameter("size_weight", 0.5);
   min_goal_distance_ = declare_parameter("min_goal_distance", 0.75);
 
+  // Navigation
+  read_only.description = "Name of the Nav2 NavigateToPose action server";
+  navigate_action_ = declare_parameter("navigate_to_pose_action", "navigate_to_pose", read_only);
+  behavior_tree_ = declare_parameter("behavior_tree", "");
+
 
 }
 
@@ -151,11 +173,22 @@ void ExplorerNode::explorationStep()
   if (visualize_) {
     publishMarkers(frontiers, best ? best->frontier : nullptr);
   }
-  if (best) {
-    RCLCPP_INFO_THROTTLE(
-      get_logger(), *get_clock(), 5000, "%zu frontiers, best goal (%.2f, %.2f), cost %.2f",
-      frontiers.size(), best->goal.x, best->goal.y, best->cost);
+
+  if (!nav_client_->action_server_is_ready()) {
+    RCLCPP_WARN_THROTTLE(
+      get_logger(), *get_clock(), 5000, "Waiting for action server '%s'...",
+      navigate_action_.c_str());
+    return;
   }
+  if (state_ == State::kNavigating) {
+    return;  // wait for the result callback
+  }
+  if (!best) {
+    RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 5000, "No reachable frontier");
+    return;
+  }
+  sendGoal(makeGoalPose(best->goal, *robot));
+  state_ = State::kNavigating;
 
 }
 
@@ -182,6 +215,79 @@ std::optional<ExplorerNode::Candidate> ExplorerNode::selectFrontier(
     }
   }
   return best;
+}
+
+void ExplorerNode::sendGoal(const geometry_msgs::msg::Pose & target)
+{
+  NavigateToPose::Goal nav_goal;
+  nav_goal.pose.header.frame_id = global_frame_;
+  nav_goal.pose.header.stamp = now();
+  nav_goal.pose.pose = target;
+  nav_goal.behavior_tree = behavior_tree_;
+
+  const uint64_t seq = ++goal_seq_;
+  rclcpp_action::Client<NavigateToPose>::SendGoalOptions options;
+  options.goal_response_callback = [this, seq](const GoalHandle::SharedPtr & handle) {
+      onGoalResponse(seq, handle);
+    };
+  options.feedback_callback = [this, seq](
+    GoalHandle::SharedPtr, const std::shared_ptr<const NavigateToPose::Feedback> feedback) {
+      onFeedback(seq, feedback);
+    };
+  options.result_callback = [this, seq](const GoalHandle::WrappedResult & result) {
+      onResult(seq, result);
+    };
+  nav_client_->async_send_goal(nav_goal, options);
+
+  current_goal_ = Point2D{target.position.x, target.position.y};
+  RCLCPP_INFO(get_logger(), "New goal: (%.2f, %.2f)", target.position.x, target.position.y);
+}
+
+void ExplorerNode::onGoalResponse(uint64_t seq, const GoalHandle::SharedPtr & handle)
+{
+  if (seq != goal_seq_) {
+    return;  // an older goal; we have already moved on
+  }
+  if (!handle) {
+    RCLCPP_WARN(get_logger(), "Goal was rejected by Nav2");
+    state_ = State::kExploring;
+    return;
+  }
+  goal_handle_ = handle;
+}
+
+void ExplorerNode::onFeedback(
+  uint64_t seq, const std::shared_ptr<const NavigateToPose::Feedback> & feedback)
+{
+  if (seq != goal_seq_) {
+    return;
+  }
+  RCLCPP_DEBUG(
+    get_logger(), "Distance remaining: %.2f m, recoveries: %d",
+    feedback->distance_remaining, feedback->number_of_recoveries);
+}
+
+void ExplorerNode::onResult(uint64_t seq, const GoalHandle::WrappedResult & result)
+{
+  if (seq != goal_seq_) {
+    return;  // result of a goal we replaced (Nav2 reports it as aborted/canceled)
+  }
+  goal_handle_.reset();
+  switch (result.code) {
+    case rclcpp_action::ResultCode::SUCCEEDED:
+      RCLCPP_INFO(get_logger(), "Goal reached");
+      break;
+    case rclcpp_action::ResultCode::ABORTED:
+      RCLCPP_WARN(get_logger(), "Goal aborted, Nav2 error %u", result.result->error_code);
+      break;
+    case rclcpp_action::ResultCode::CANCELED:
+      RCLCPP_INFO(get_logger(), "Goal canceled");
+      break;
+    default:
+      RCLCPP_WARN(get_logger(), "Unknown goal result");
+      break;
+  }
+  state_ = State::kExploring;
 }
 
 void ExplorerNode::publishMarkers(

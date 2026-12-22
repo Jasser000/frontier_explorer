@@ -22,8 +22,10 @@
 
 #include "frontier_explorer/frontier_search.hpp"
 #include "geometry_msgs/msg/pose.hpp"
+#include "nav2_msgs/action/navigate_to_pose.hpp"
 #include "nav_msgs/msg/occupancy_grid.hpp"
 #include "rclcpp/rclcpp.hpp"
+#include "rclcpp_action/rclcpp_action.hpp"
 #include "tf2_ros/buffer.h"
 #include "tf2_ros/transform_listener.h"
 #include "visualization_msgs/msg/marker_array.hpp"
@@ -34,6 +36,11 @@ namespace frontier_explorer
 class ExplorerNode : public rclcpp::Node
 {
 public:
+  using NavigateToPose = nav2_msgs::action::NavigateToPose;
+  using GoalHandle = rclcpp_action::ClientGoalHandle<NavigateToPose>;
+
+  enum class State { kExploring, kNavigating, kFinished };
+
   explicit ExplorerNode(const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
 
 private:
@@ -55,9 +62,13 @@ private:
   // Visualisation
   void publishMarkers(const std::vector<Frontier> & frontiers, const Frontier * selected);
 
-  // Goal selection
+  // Goal selection and navigation
   std::optional<Candidate> selectFrontier(
     const std::vector<Frontier> & frontiers, const GridMap & grid, const Point2D & robot);
+  void sendGoal(const geometry_msgs::msg::Pose & target);
+  void onGoalResponse(uint64_t seq, const GoalHandle::SharedPtr & handle);
+  void onFeedback(uint64_t seq, const std::shared_ptr<const NavigateToPose::Feedback> & feedback);
+  void onResult(uint64_t seq, const GoalHandle::WrappedResult & result);
 
   // Parameters
   std::string map_topic_;
@@ -69,19 +80,26 @@ private:
   double distance_weight_{1.0};
   double size_weight_{0.5};
   double min_goal_distance_{0.75};
-
+  std::string navigate_action_;
+  std::string behavior_tree_;
 
 
   // ROS interfaces
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr map_sub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr marker_pub_;
+  rclcpp_action::Client<NavigateToPose>::SharedPtr nav_client_;
   rclcpp::TimerBase::SharedPtr timer_;
   std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
   std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
 
 
   // State
+  State state_{State::kExploring};
   nav_msgs::msg::OccupancyGrid::ConstSharedPtr map_;
+  GoalHandle::SharedPtr goal_handle_;
+  uint64_t goal_seq_{0};        // identifies the current goal; stale callbacks are ignored
+  Point2D current_goal_;
+
 };
 
 }  // namespace frontier_explorer
