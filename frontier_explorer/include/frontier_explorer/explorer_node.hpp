@@ -37,6 +37,14 @@ public:
   explicit ExplorerNode(const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
 
 private:
+  /// A frontier chosen as the next goal, with the exact point to send to Nav2.
+  struct Candidate
+  {
+    const Frontier * frontier{nullptr};
+    Point2D goal;
+    double cost{0.0};
+  };
+
   void declareParameters();
   void mapCallback(nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg);
   void explorationStep();
@@ -47,6 +55,10 @@ private:
   // Visualisation
   void publishMarkers(const std::vector<Frontier> & frontiers, const Frontier * selected);
 
+  // Goal selection
+  std::optional<Candidate> selectFrontier(
+    const std::vector<Frontier> & frontiers, const GridMap & grid, const Point2D & robot);
+
   // Parameters
   std::string map_topic_;
   std::string global_frame_;
@@ -54,6 +66,10 @@ private:
   double planner_frequency_{1.0};
   FrontierSearchParams search_params_;
   bool visualize_{true};
+  double distance_weight_{1.0};
+  double size_weight_{0.5};
+  double min_goal_distance_{0.75};
+
 
 
   // ROS interfaces

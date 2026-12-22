@@ -15,7 +15,10 @@
 #include "frontier_explorer/explorer_node.hpp"
 
 #include <chrono>
+#include <cmath>
 #include <memory>
+#include <string>
+#include <vector>
 
 #include "rclcpp_components/register_node_macro.hpp"
 #include "tf2/exceptions.h"
@@ -112,6 +115,12 @@ void ExplorerNode::declareParameters()
     static_cast<std::size_t>(declare_parameter("min_frontier_size", 5));
   visualize_ = declare_parameter("visualize", true);
 
+  // Goal selection
+  distance_weight_ = declare_parameter("distance_weight", 1.0);
+  size_weight_ = declare_parameter("size_weight", 0.5);
+  min_goal_distance_ = declare_parameter("min_goal_distance", 0.75);
+
+
 }
 
 void ExplorerNode::mapCallback(nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg)
@@ -138,12 +147,41 @@ void ExplorerNode::explorationStep()
   const GridMap grid = toGridMap(*map_);
   const Point2D robot_xy{robot->position.x, robot->position.y};
   const auto frontiers = findFrontiers(grid, robot_xy, search_params_);
-  RCLCPP_INFO_THROTTLE(
-    get_logger(), *get_clock(), 5000, "%zu frontiers found", frontiers.size());
-
+  const auto best = selectFrontier(frontiers, grid, robot_xy);
   if (visualize_) {
-    publishMarkers(frontiers, nullptr);
+    publishMarkers(frontiers, best ? best->frontier : nullptr);
   }
+  if (best) {
+    RCLCPP_INFO_THROTTLE(
+      get_logger(), *get_clock(), 5000, "%zu frontiers, best goal (%.2f, %.2f), cost %.2f",
+      frontiers.size(), best->goal.x, best->goal.y, best->cost);
+  }
+
+}
+
+std::optional<ExplorerNode::Candidate> ExplorerNode::selectFrontier(
+  const std::vector<Frontier> & frontiers, const GridMap & grid, const Point2D & robot)
+{
+  GoalConstraints constraints;
+  constraints.robot = robot;
+  constraints.min_distance = min_goal_distance_;
+
+  std::optional<Candidate> best;
+  for (const auto & f : frontiers) {
+    const auto goal_cell = pickGoal(f, constraints);
+    if (!goal_cell) {
+      continue;
+    }
+    const Point2D goal = *goal_cell;
+
+    // Lower cost is better: close frontiers are cheap, long frontiers promise more area.
+    const double length = static_cast<double>(f.size()) * grid.resolution;
+    const double cost = distance_weight_ * f.distance - size_weight_ * length;
+    if (!best || cost < best->cost) {
+      best = Candidate{&f, goal, cost};
+    }
+  }
+  return best;
 }
 
 void ExplorerNode::publishMarkers(
