@@ -27,6 +27,7 @@
 
 namespace frontier_explorer
 {
+
 namespace
 {
 
@@ -41,6 +42,16 @@ GridMap toGridMap(const nav_msgs::msg::OccupancyGrid & msg)
   map.origin_y = msg.info.origin.position.y;
   map.data = msg.data;
   return map;
+}
+
+double distance2D(const Point2D & a, const Point2D & b)
+{
+  return std::hypot(a.x - b.x, a.y - b.y);
+}
+
+double distance2D(const geometry_msgs::msg::Pose & a, const geometry_msgs::msg::Pose & b)
+{
+  return std::hypot(a.position.x - b.position.x, a.position.y - b.position.y);
 }
 
 /// Goal pose on a frontier, facing the direction of travel (a frontier has no heading).
@@ -60,6 +71,7 @@ geometry_msgs::msg::Pose makeGoalPose(const Point2D & goal, const geometry_msgs:
 ExplorerNode::ExplorerNode(const rclcpp::NodeOptions & options)
 : rclcpp::Node("frontier_explorer", options)
 {
+  start_time_ = now();
   declareParameters();
 
   // The map is latched by SLAM: subscribe TRANSIENT_LOCAL to get the last map immediately.
@@ -142,7 +154,10 @@ void ExplorerNode::declareParameters()
   navigate_action_ = declare_parameter("navigate_to_pose_action", "navigate_to_pose", read_only);
   behavior_tree_ = declare_parameter("behavior_tree", "");
 
-
+  // Exploration loop
+  blacklist_radius_ = declare_parameter("blacklist_radius", 0.5);
+  progress_timeout_ = declare_parameter("progress_timeout", 30.0);
+  finish_after_empty_maps_ = declare_parameter("finish_after_empty_maps", 3);
 }
 
 void ExplorerNode::mapCallback(nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg)
@@ -157,6 +172,9 @@ void ExplorerNode::mapCallback(nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg)
 
 void ExplorerNode::explorationStep()
 {
+  if (state_ == State::kFinished) {
+    return;
+  }
   if (!map_) {
     RCLCPP_INFO_THROTTLE(
       get_logger(), *get_clock(), 5000, "Waiting for map on '%s'...", map_topic_.c_str());
@@ -166,6 +184,7 @@ void ExplorerNode::explorationStep()
   if (!robot) {
     return;
   }
+
   const GridMap grid = toGridMap(*map_);
   const Point2D robot_xy{robot->position.x, robot->position.y};
   const auto frontiers = findFrontiers(grid, robot_xy, search_params_);
@@ -181,15 +200,44 @@ void ExplorerNode::explorationStep()
     return;
   }
   if (state_ == State::kNavigating) {
-    return;  // wait for the result callback
+    checkProgress(*robot);
+    // Is the frontier we are driving to still there? The map may already have
+    // revealed it from a distance; then there is no need to drive all the way.
+    bool goal_still_frontier = false;
+    for (const auto & f : frontiers) {
+      for (const auto & c : f.cells) {
+        if (distance2D(c, current_goal_) < blacklist_radius_) {
+          goal_still_frontier = true;
+          break;
+        }
+      }
+      if (goal_still_frontier) {
+        break;
+      }
+    }
+    if (goal_still_frontier || state_ != State::kNavigating) {
+      return;
+    }
+    RCLCPP_INFO(get_logger(), "Current frontier is explored, choosing a new goal");
+    state_ = State::kExploring;
   }
   if (!best) {
-    RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 5000, "No reachable frontier");
+    // Count map updates, not loop cycles: SLAM may publish the map much more slowly
+    // than this loop runs, and only a new map can reveal new frontiers.
+    if (map_ != last_empty_map_) {
+      last_empty_map_ = map_;
+      ++empty_maps_;
+      RCLCPP_INFO(
+        get_logger(), "No frontier in map update %d/%d", empty_maps_, finish_after_empty_maps_);
+    }
+    if (empty_maps_ >= finish_after_empty_maps_) {
+      finishExploration();
+    }
     return;
   }
-  sendGoal(makeGoalPose(best->goal, *robot));
+  empty_maps_ = 0;
+  sendGoal(makeGoalPose(best->goal, *robot), *robot);
   state_ = State::kNavigating;
-
 }
 
 std::optional<ExplorerNode::Candidate> ExplorerNode::selectFrontier(
@@ -206,6 +254,9 @@ std::optional<ExplorerNode::Candidate> ExplorerNode::selectFrontier(
       continue;
     }
     const Point2D goal = *goal_cell;
+    if (isBlacklisted(goal)) {
+      continue;
+    }
 
     // Lower cost is better: close frontiers are cheap, long frontiers promise more area.
     const double length = static_cast<double>(f.size()) * grid.resolution;
@@ -217,7 +268,8 @@ std::optional<ExplorerNode::Candidate> ExplorerNode::selectFrontier(
   return best;
 }
 
-void ExplorerNode::sendGoal(const geometry_msgs::msg::Pose & target)
+void ExplorerNode::sendGoal(
+  const geometry_msgs::msg::Pose & target, const geometry_msgs::msg::Pose & robot)
 {
   NavigateToPose::Goal nav_goal;
   nav_goal.pose.header.frame_id = global_frame_;
@@ -240,6 +292,8 @@ void ExplorerNode::sendGoal(const geometry_msgs::msg::Pose & target)
   nav_client_->async_send_goal(nav_goal, options);
 
   current_goal_ = Point2D{target.position.x, target.position.y};
+  last_progress_pose_ = robot;
+  last_progress_time_ = now();
   RCLCPP_INFO(get_logger(), "New goal: (%.2f, %.2f)", target.position.x, target.position.y);
 }
 
@@ -250,7 +304,10 @@ void ExplorerNode::onGoalResponse(uint64_t seq, const GoalHandle::SharedPtr & ha
   }
   if (!handle) {
     RCLCPP_WARN(get_logger(), "Goal was rejected by Nav2");
-    state_ = State::kExploring;
+    blacklist(current_goal_, "rejected");
+    if (state_ == State::kNavigating) {
+      state_ = State::kExploring;
+    }
     return;
   }
   goal_handle_ = handle;
@@ -273,12 +330,17 @@ void ExplorerNode::onResult(uint64_t seq, const GoalHandle::WrappedResult & resu
     return;  // result of a goal we replaced (Nav2 reports it as aborted/canceled)
   }
   goal_handle_.reset();
+
   switch (result.code) {
     case rclcpp_action::ResultCode::SUCCEEDED:
+      // If this frontier is still there although the robot stands on it, the sensor
+      // cannot see it (e.g. closer than the lidar's minimum range): never come back.
+      blacklist_.push_back(current_goal_);
       RCLCPP_INFO(get_logger(), "Goal reached");
       break;
     case rclcpp_action::ResultCode::ABORTED:
-      RCLCPP_WARN(get_logger(), "Goal aborted, Nav2 error %u", result.result->error_code);
+      blacklist(
+        current_goal_, "aborted, Nav2 error " + std::to_string(result.result->error_code));
       break;
     case rclcpp_action::ResultCode::CANCELED:
       RCLCPP_INFO(get_logger(), "Goal canceled");
@@ -287,7 +349,56 @@ void ExplorerNode::onResult(uint64_t seq, const GoalHandle::WrappedResult & resu
       RCLCPP_WARN(get_logger(), "Unknown goal result");
       break;
   }
-  state_ = State::kExploring;
+  if (state_ == State::kNavigating) {
+    state_ = State::kExploring;
+  }
+}
+
+void ExplorerNode::checkProgress(const geometry_msgs::msg::Pose & robot)
+{
+  constexpr double kMinProgress = 0.1;  // [m]
+  if (distance2D(robot, last_progress_pose_) > kMinProgress) {
+    last_progress_pose_ = robot;
+    last_progress_time_ = now();
+    return;
+  }
+  if ((now() - last_progress_time_).seconds() > progress_timeout_) {
+    blacklist(current_goal_, "no progress for " + std::to_string(progress_timeout_) + " s");
+    cancelCurrentGoal();
+    state_ = State::kExploring;
+  }
+}
+
+void ExplorerNode::cancelCurrentGoal()
+{
+  ++goal_seq_;  // ignore every callback of the goal we are canceling
+  if (goal_handle_) {
+    nav_client_->async_cancel_goal(goal_handle_);
+    goal_handle_.reset();
+  }
+}
+
+bool ExplorerNode::isBlacklisted(const Point2D & p) const
+{
+  for (const auto & b : blacklist_) {
+    if (distance2D(p, b) < blacklist_radius_) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void ExplorerNode::blacklist(const Point2D & p, const std::string & reason)
+{
+  blacklist_.push_back(p);
+  RCLCPP_WARN(get_logger(), "Blacklisted goal (%.2f, %.2f): %s", p.x, p.y, reason.c_str());
+}
+
+void ExplorerNode::finishExploration()
+{
+  state_ = State::kFinished;
+  RCLCPP_INFO(
+    get_logger(), "Exploration finished in %.0f s", (now() - start_time_).seconds());
 }
 
 void ExplorerNode::publishMarkers(
@@ -305,6 +416,7 @@ void ExplorerNode::publishMarkers(
   int id = 0;
   for (const auto & f : frontiers) {
     const bool is_selected = (&f == selected);
+    const bool is_blacklisted = isBlacklisted(f.goal);
 
     visualization_msgs::msg::Marker cells;
     cells.header.frame_id = global_frame_;
@@ -316,9 +428,10 @@ void ExplorerNode::publishMarkers(
     cells.pose.orientation.w = 1.0;
     cells.scale.x = scale;
     cells.scale.y = scale;
-    // green = selected, blue = candidate
+    // green = selected, red = blacklisted, blue = candidate
+    cells.color.r = is_blacklisted ? 1.0f : 0.0f;
     cells.color.g = is_selected ? 1.0f : 0.0f;
-    cells.color.b = is_selected ? 0.0f : 1.0f;
+    cells.color.b = (!is_selected && !is_blacklisted) ? 1.0f : 0.0f;
     cells.color.a = 1.0f;
     for (const auto & c : f.cells) {
       geometry_msgs::msg::Point p;
