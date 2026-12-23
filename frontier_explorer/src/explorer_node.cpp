@@ -71,6 +71,7 @@ geometry_msgs::msg::Pose makeGoalPose(const Point2D & goal, const geometry_msgs:
 ExplorerNode::ExplorerNode(const rclcpp::NodeOptions & options)
 : rclcpp::Node("frontier_explorer", options)
 {
+  start_time_ = now();
   declareParameters();
 
   // The map is latched by SLAM: subscribe TRANSIENT_LOCAL to get the last map immediately.
@@ -156,8 +157,7 @@ void ExplorerNode::declareParameters()
   // Exploration loop
   blacklist_radius_ = declare_parameter("blacklist_radius", 0.5);
   progress_timeout_ = declare_parameter("progress_timeout", 30.0);
-
-
+  finish_after_empty_maps_ = declare_parameter("finish_after_empty_maps", 3);
 }
 
 void ExplorerNode::mapCallback(nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg)
@@ -172,6 +172,9 @@ void ExplorerNode::mapCallback(nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg)
 
 void ExplorerNode::explorationStep()
 {
+  if (state_ == State::kFinished) {
+    return;
+  }
   if (!map_) {
     RCLCPP_INFO_THROTTLE(
       get_logger(), *get_clock(), 5000, "Waiting for map on '%s'...", map_topic_.c_str());
@@ -219,12 +222,22 @@ void ExplorerNode::explorationStep()
     state_ = State::kExploring;
   }
   if (!best) {
-    RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 5000, "No reachable frontier");
+    // Count map updates, not loop cycles: SLAM may publish the map much more slowly
+    // than this loop runs, and only a new map can reveal new frontiers.
+    if (map_ != last_empty_map_) {
+      last_empty_map_ = map_;
+      ++empty_maps_;
+      RCLCPP_INFO(
+        get_logger(), "No frontier in map update %d/%d", empty_maps_, finish_after_empty_maps_);
+    }
+    if (empty_maps_ >= finish_after_empty_maps_) {
+      finishExploration();
+    }
     return;
   }
+  empty_maps_ = 0;
   sendGoal(makeGoalPose(best->goal, *robot), *robot);
   state_ = State::kNavigating;
-
 }
 
 std::optional<ExplorerNode::Candidate> ExplorerNode::selectFrontier(
@@ -379,6 +392,13 @@ void ExplorerNode::blacklist(const Point2D & p, const std::string & reason)
 {
   blacklist_.push_back(p);
   RCLCPP_WARN(get_logger(), "Blacklisted goal (%.2f, %.2f): %s", p.x, p.y, reason.c_str());
+}
+
+void ExplorerNode::finishExploration()
+{
+  state_ = State::kFinished;
+  RCLCPP_INFO(
+    get_logger(), "Exploration finished in %.0f s", (now() - start_time_).seconds());
 }
 
 void ExplorerNode::publishMarkers(

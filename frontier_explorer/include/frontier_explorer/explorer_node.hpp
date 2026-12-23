@@ -75,7 +75,7 @@ private:
   void cancelCurrentGoal();
   bool isBlacklisted(const Point2D & p) const;
   void blacklist(const Point2D & p, const std::string & reason);
-
+  void finishExploration();
 
   // Parameters
   std::string map_topic_;
@@ -91,7 +91,7 @@ private:
   std::string behavior_tree_;
   double blacklist_radius_{0.5};
   double progress_timeout_{30.0};
-
+  int finish_after_empty_maps_{3};
 
   // ROS interfaces
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr map_sub_;
@@ -110,7 +110,9 @@ private:
   geometry_msgs::msg::Pose last_progress_pose_;
   rclcpp::Time last_progress_time_;
   std::vector<Point2D> blacklist_;
-
+  int empty_maps_{0};
+  nav_msgs::msg::OccupancyGrid::ConstSharedPtr last_empty_map_;
+  rclcpp::Time start_time_;
 };
 
 }  // namespace frontier_explorer
