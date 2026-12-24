@@ -70,6 +70,17 @@ Launch arguments: `params_file`, `use_sim_time`, `namespace`, `log_level`
 | `behavior_tree` | `""` | Nav2 behavior tree XML; empty = Nav2 default |
 | `visualize` | `true` | Publish frontier markers on `~/frontiers` |
 
+### Simulation demo
+
+Requires `nav2_bringup` and the TurtleBot simulation packages:
+
+```bash
+ros2 launch frontier_explorer_demos sim_explore.launch.py robot:=tb3   # or tb4
+```
+
+Markers: add a MarkerArray display for `/frontier_explorer/frontiers` in RViz
+(green = current goal, blue = candidate, red = blacklisted).
+
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).
