@@ -1,1 +1,28 @@
-# Parameters for frontier_explorer
+# Default parameters for frontier_explorer.
+# "/**" matches the node whatever its name or namespace, so this file also works
+# for renamed or namespaced (multi-robot) setups.
+/**:
+  ros__parameters:
+    # --- Interfaces (adapt these to your robot) ---------------------------------
+    map_topic: map                           # nav_msgs/OccupancyGrid from SLAM
+    global_frame: map                        # frame of the map and of the goals
+    robot_base_frame: base_link              # must match Nav2's robot_base_frame
+    navigate_to_pose_action: navigate_to_pose
+
+    # --- Exploration loop --------------------------------------------------------
+    planner_frequency: 1.0                   # [Hz]
+    finish_after_empty_maps: 3               # map updates without frontiers -> done
+    progress_timeout: 30.0                   # [s] without moving 0.1 m -> give up goal
+    blacklist_radius: 0.5                    # [m]
+
+    # --- Frontier search ---------------------------------------------------------
+    free_threshold: 25                       # occupancy <= this counts as free
+    min_frontier_size: 5                     # [cells]
+
+    # --- Goal scoring: cost = distance_weight * d - size_weight * length -------
+    distance_weight: 1.0
+    size_weight: 0.5
+    min_goal_distance: 0.75                  # [m] skip frontier cells closer than this
+    behavior_tree: ""                        # empty = Nav2 default
+
+    visualize: true
