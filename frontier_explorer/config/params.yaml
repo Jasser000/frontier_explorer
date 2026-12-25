@@ -29,3 +29,7 @@
 
     # --- Control -------------------------------------------------------------
     start_immediately: true                  # false: wait for ~/start
+    return_to_home: false                    # drive back to the start pose when done
+    save_map_on_finish: false
+    map_save_path: ""                        # e.g. /home/me/maps/explored (no extension)
+    map_saver_service: map_saver/save_map    # nav2_map_server SaveMap service
