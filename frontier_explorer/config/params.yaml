@@ -26,3 +26,6 @@
     behavior_tree: ""                        # empty = Nav2 default
 
     visualize: true
+
+    # --- Control -------------------------------------------------------------
+    start_immediately: true                  # false: wait for ~/start

@@ -21,11 +21,13 @@
 #include <vector>
 
 #include "frontier_explorer/frontier_search.hpp"
+#include "frontier_explorer_msgs/msg/exploration_status.hpp"
 #include "geometry_msgs/msg/pose.hpp"
 #include "nav2_msgs/action/navigate_to_pose.hpp"
 #include "nav_msgs/msg/occupancy_grid.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
+#include "std_srvs/srv/trigger.hpp"
 #include "tf2_ros/buffer.h"
 #include "tf2_ros/transform_listener.h"
 #include "visualization_msgs/msg/marker_array.hpp"
@@ -38,8 +40,10 @@ class ExplorerNode : public rclcpp::Node
 public:
   using NavigateToPose = nav2_msgs::action::NavigateToPose;
   using GoalHandle = rclcpp_action::ClientGoalHandle<NavigateToPose>;
+  using Status = frontier_explorer_msgs::msg::ExplorationStatus;
+  using Trigger = std_srvs::srv::Trigger;
 
-  enum class State { kExploring, kNavigating, kFinished };
+  enum class State { kIdle, kExploring, kNavigating, kPaused, kFinished };
 
   explicit ExplorerNode(const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
 
@@ -77,6 +81,13 @@ private:
   void blacklist(const Point2D & p, const std::string & reason);
   void finishExploration();
 
+  // Control interface
+  void onStart(const Trigger::Request::SharedPtr req, Trigger::Response::SharedPtr res);
+  void onStop(const Trigger::Request::SharedPtr req, Trigger::Response::SharedPtr res);
+  void onPause(const Trigger::Request::SharedPtr req, Trigger::Response::SharedPtr res);
+  void startExploration();
+  void publishStatus();
+
   // Parameters
   std::string map_topic_;
   std::string global_frame_;
@@ -92,17 +103,22 @@ private:
   double blacklist_radius_{0.5};
   double progress_timeout_{30.0};
   int finish_after_empty_maps_{3};
+  bool start_immediately_{true};
 
   // ROS interfaces
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr map_sub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr marker_pub_;
+  rclcpp::Publisher<Status>::SharedPtr status_pub_;
   rclcpp_action::Client<NavigateToPose>::SharedPtr nav_client_;
+  rclcpp::Service<Trigger>::SharedPtr start_srv_;
+  rclcpp::Service<Trigger>::SharedPtr stop_srv_;
+  rclcpp::Service<Trigger>::SharedPtr pause_srv_;
   rclcpp::TimerBase::SharedPtr timer_;
   std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
   std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
 
   // State
-  State state_{State::kExploring};
+  State state_{State::kIdle};
   nav_msgs::msg::OccupancyGrid::ConstSharedPtr map_;
   GoalHandle::SharedPtr goal_handle_;
   uint64_t goal_seq_{0};        // identifies the current goal; stale callbacks are ignored
@@ -113,6 +129,7 @@ private:
   int empty_maps_{0};
   nav_msgs::msg::OccupancyGrid::ConstSharedPtr last_empty_map_;
   rclcpp::Time start_time_;
+  std::size_t frontier_count_{0};
 };
 
 }  // namespace frontier_explorer

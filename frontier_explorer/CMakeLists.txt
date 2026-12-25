@@ -18,6 +18,7 @@ find_package(std_srvs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
+find_package(frontier_explorer_msgs REQUIRED)
 
 # --- Pure C++ frontier search ---------------------------
 add_library(frontier_search SHARED
@@ -50,6 +51,7 @@ target_link_libraries(${PROJECT_NAME} PUBLIC
   tf2::tf2
   tf2_ros::tf2_ros
   tf2_geometry_msgs::tf2_geometry_msgs
+  ${frontier_explorer_msgs_TARGETS}
 )
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
@@ -90,7 +92,7 @@ endif()
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
 ament_export_dependencies(
   rclcpp rclcpp_action rclcpp_components nav_msgs geometry_msgs nav2_msgs
-  visualization_msgs std_srvs tf2 tf2_ros tf2_geometry_msgs
+  visualization_msgs std_srvs tf2 tf2_ros tf2_geometry_msgs frontier_explorer_msgs
 )
 
 ament_package()

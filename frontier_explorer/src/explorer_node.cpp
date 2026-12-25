@@ -16,6 +16,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -84,16 +85,31 @@ ExplorerNode::ExplorerNode(const rclcpp::NodeOptions & options)
   tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_buffer_);
 
   marker_pub_ = create_publisher<visualization_msgs::msg::MarkerArray>("~/frontiers", 10);
+  status_pub_ = create_publisher<Status>("~/status", 10);
 
   nav_client_ = rclcpp_action::create_client<NavigateToPose>(this, navigate_action_);
+
+  using std::placeholders::_1;
+  using std::placeholders::_2;
+  start_srv_ = create_service<Trigger>(
+    "~/start", std::bind(&ExplorerNode::onStart, this, _1, _2));
+  stop_srv_ = create_service<Trigger>(
+    "~/stop", std::bind(&ExplorerNode::onStop, this, _1, _2));
+  pause_srv_ = create_service<Trigger>(
+    "~/pause", std::bind(&ExplorerNode::onPause, this, _1, _2));
 
   // create_timer uses the node clock, so it follows /clock when use_sim_time is true.
   const auto period = std::chrono::duration<double>(1.0 / planner_frequency_);
   timer_ = create_timer(period, [this]() {explorationStep();});
 
   RCLCPP_INFO(
-    get_logger(), "Frontier explorer started (map: '%s', frames: '%s' -> '%s', %.2f Hz)",
+    get_logger(), "Frontier explorer ready (map: '%s', frames: '%s' -> '%s', %.2f Hz)",
     map_topic_.c_str(), global_frame_.c_str(), robot_base_frame_.c_str(), planner_frequency_);
+  if (start_immediately_) {
+    startExploration();
+  } else {
+    RCLCPP_INFO(get_logger(), "Call ~/start to begin exploring");
+  }
 }
 
 std::optional<geometry_msgs::msg::Pose> ExplorerNode::getRobotPose()
@@ -158,6 +174,10 @@ void ExplorerNode::declareParameters()
   blacklist_radius_ = declare_parameter("blacklist_radius", 0.5);
   progress_timeout_ = declare_parameter("progress_timeout", 30.0);
   finish_after_empty_maps_ = declare_parameter("finish_after_empty_maps", 3);
+
+  // Control interface
+  start_immediately_ = declare_parameter("start_immediately", true);
+
 }
 
 void ExplorerNode::mapCallback(nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg)
@@ -172,7 +192,8 @@ void ExplorerNode::mapCallback(nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg)
 
 void ExplorerNode::explorationStep()
 {
-  if (state_ == State::kFinished) {
+  if (state_ == State::kIdle || state_ == State::kPaused || state_ == State::kFinished) {
+    publishStatus();
     return;
   }
   if (!map_) {
@@ -197,6 +218,7 @@ void ExplorerNode::explorationStep()
     RCLCPP_WARN_THROTTLE(
       get_logger(), *get_clock(), 5000, "Waiting for action server '%s'...",
       navigate_action_.c_str());
+      publishStatus();
     return;
   }
   if (state_ == State::kNavigating) {
@@ -216,6 +238,7 @@ void ExplorerNode::explorationStep()
       }
     }
     if (goal_still_frontier || state_ != State::kNavigating) {
+      publishStatus();
       return;
     }
     RCLCPP_INFO(get_logger(), "Current frontier is explored, choosing a new goal");
@@ -233,6 +256,7 @@ void ExplorerNode::explorationStep()
     if (empty_maps_ >= finish_after_empty_maps_) {
       finishExploration();
     }
+    publishStatus();
     return;
   }
   empty_maps_ = 0;
@@ -248,6 +272,7 @@ std::optional<ExplorerNode::Candidate> ExplorerNode::selectFrontier(
   constraints.min_distance = min_goal_distance_;
 
   std::optional<Candidate> best;
+  frontier_count_ = 0;
   for (const auto & f : frontiers) {
     const auto goal_cell = pickGoal(f, constraints);
     if (!goal_cell) {
@@ -257,6 +282,7 @@ std::optional<ExplorerNode::Candidate> ExplorerNode::selectFrontier(
     if (isBlacklisted(goal)) {
       continue;
     }
+    ++frontier_count_;
 
     // Lower cost is better: close frontiers are cheap, long frontiers promise more area.
     const double length = static_cast<double>(f.size()) * grid.resolution;
@@ -399,6 +425,89 @@ void ExplorerNode::finishExploration()
   state_ = State::kFinished;
   RCLCPP_INFO(
     get_logger(), "Exploration finished in %.0f s", (now() - start_time_).seconds());
+}
+
+void ExplorerNode::startExploration()
+{
+  blacklist_.clear();
+  empty_maps_ = 0;
+  last_empty_map_.reset();
+  start_time_ = now();
+  state_ = State::kExploring;
+  RCLCPP_INFO(get_logger(), "Exploration started");
+}
+
+void ExplorerNode::onStart(const Trigger::Request::SharedPtr, Trigger::Response::SharedPtr res)
+{
+  switch (state_) {
+    case State::kPaused:
+      state_ = State::kExploring;  // resume: keep the blacklist and the start time
+      res->success = true;
+      res->message = "Exploration resumed";
+      break;
+    case State::kIdle:
+    case State::kFinished:
+      startExploration();
+      res->success = true;
+      res->message = "Exploration started";
+      break;
+    default:
+      res->success = false;
+      res->message = "Already exploring";
+      break;
+  }
+  publishStatus();
+}
+
+void ExplorerNode::onPause(const Trigger::Request::SharedPtr, Trigger::Response::SharedPtr res)
+{
+  if (state_ != State::kExploring && state_ != State::kNavigating) {
+    res->success = false;
+    res->message = "Not exploring";
+    return;
+  }
+  cancelCurrentGoal();
+  state_ = State::kPaused;
+  res->success = true;
+  res->message = "Exploration paused; call ~/start to resume";
+  publishStatus();
+}
+
+void ExplorerNode::onStop(const Trigger::Request::SharedPtr, Trigger::Response::SharedPtr res)
+{
+  cancelCurrentGoal();
+  state_ = State::kIdle;
+  res->success = true;
+  res->message = "Exploration stopped";
+  publishStatus();
+}
+
+void ExplorerNode::publishStatus()
+{
+  Status msg;
+  msg.header.stamp = now();
+  msg.header.frame_id = global_frame_;
+  switch (state_) {
+    case State::kIdle: msg.state = Status::IDLE; break;
+    case State::kExploring: msg.state = Status::EXPLORING; break;
+    case State::kNavigating: msg.state = Status::NAVIGATING; break;
+    case State::kPaused: msg.state = Status::PAUSED; break;
+    case State::kFinished: msg.state = Status::FINISHED; break;
+  }
+  msg.frontier_count = static_cast<uint32_t>(frontier_count_);
+  msg.blacklisted_count = static_cast<uint32_t>(blacklist_.size());
+  msg.current_goal.x = current_goal_.x;
+  msg.current_goal.y = current_goal_.y;
+  if (map_) {
+    std::size_t known = 0;
+    for (const auto v : map_->data) {
+      known += (v >= 0) ? 1 : 0;
+    }
+    const double res = map_->info.resolution;
+    msg.known_area = static_cast<float>(known * res * res);
+  }
+  msg.elapsed = now() - start_time_;
+  status_pub_->publish(msg);
 }
 
 void ExplorerNode::publishMarkers(
