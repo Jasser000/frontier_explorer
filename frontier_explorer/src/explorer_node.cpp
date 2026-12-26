@@ -76,9 +76,9 @@ ExplorerNode::ExplorerNode(const rclcpp::NodeOptions & options)
   declareParameters();
 
   // The map is latched by SLAM: subscribe TRANSIENT_LOCAL to get the last map immediately.
-  auto map_qos = rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable();
+  auto latched_qos = rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable();
   map_sub_ = create_subscription<nav_msgs::msg::OccupancyGrid>(
-    map_topic_, map_qos,
+    map_topic_, latched_qos,
     [this](nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg) {mapCallback(msg);});
 
   tf_buffer_ = std::make_unique<tf2_ros::Buffer>(get_clock());
