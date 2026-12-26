@@ -213,6 +213,33 @@ std::vector<Frontier> findFrontiers(
   return frontiers;
 }
 
+std::size_t countUnknownInRadius(const GridMap & map, const Point2D & center, double radius)
+{
+  if (map.resolution <= 0.0 || radius <= 0.0) {
+    return 0;
+  }
+  const int r = static_cast<int>(std::ceil(radius / map.resolution));
+  unsigned int cx = 0;
+  unsigned int cy = 0;
+  if (!map.worldToMap(center.x, center.y, cx, cy)) {
+    return 0;
+  }
+  std::size_t count = 0;
+  for (int dy = -r; dy <= r; ++dy) {
+    for (int dx = -r; dx <= r; ++dx) {
+      const int x = static_cast<int>(cx) + dx;
+      const int y = static_cast<int>(cy) + dy;
+      if (!inBounds(map, x, y)) {
+        continue;
+      }
+      if (std::hypot(dx, dy) * map.resolution <= radius && map.value(x, y) < 0) {
+        ++count;
+      }
+    }
+  }
+  return count;
+}
+
 std::optional<Point2D> pickGoal(const Frontier & frontier, const GoalConstraints & constraints)
 {
   std::vector<Point2D> cells = frontier.cells;
