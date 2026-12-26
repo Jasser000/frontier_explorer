@@ -33,3 +33,8 @@
     save_map_on_finish: false
     map_save_path: ""                        # e.g. /home/me/maps/explored (no extension)
     map_saver_service: map_saver/save_map    # nav2_map_server SaveMap service
+
+    # --- Advanced goal selection ---------------------------------------------
+    use_costmap: false                        # keep goals away from obstacles
+    costmap_topic: global_costmap/costmap
+    costmap_max_cost: 70                     # 0..100; Nav2 inscribed = 99, lethal = 100
