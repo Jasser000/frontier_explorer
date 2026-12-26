@@ -114,6 +114,8 @@ private:
   bool use_costmap_{false};
   std::string costmap_topic_;
   int costmap_max_cost_{70};
+  double information_gain_weight_{0.0};
+  double information_gain_radius_{1.0};
 
   // ROS interfaces
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr map_sub_;
