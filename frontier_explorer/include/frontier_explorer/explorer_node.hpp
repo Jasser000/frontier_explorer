@@ -59,6 +59,7 @@ private:
 
   void declareParameters();
   void mapCallback(nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg);
+  void costmapCallback(nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg);
   void explorationStep();
 
   // Robot pose
@@ -110,9 +111,13 @@ private:
   bool save_map_on_finish_{false};
   std::string map_save_path_;
   std::string map_saver_service_;
+  bool use_costmap_{false};
+  std::string costmap_topic_;
+  int costmap_max_cost_{70};
 
   // ROS interfaces
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr map_sub_;
+  rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr costmap_sub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr marker_pub_;
   rclcpp::Publisher<Status>::SharedPtr status_pub_;
   rclcpp_action::Client<NavigateToPose>::SharedPtr nav_client_;
@@ -127,6 +132,7 @@ private:
   // State
   State state_{State::kIdle};
   nav_msgs::msg::OccupancyGrid::ConstSharedPtr map_;
+  nav_msgs::msg::OccupancyGrid::ConstSharedPtr costmap_;
   GoalHandle::SharedPtr goal_handle_;
   uint64_t goal_seq_{0};        // identifies the current goal; stale callbacks are ignored
   Point2D current_goal_;

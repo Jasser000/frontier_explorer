@@ -76,10 +76,15 @@ ExplorerNode::ExplorerNode(const rclcpp::NodeOptions & options)
   declareParameters();
 
   // The map is latched by SLAM: subscribe TRANSIENT_LOCAL to get the last map immediately.
-  auto map_qos = rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable();
+  auto latched_qos = rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable();
   map_sub_ = create_subscription<nav_msgs::msg::OccupancyGrid>(
-    map_topic_, map_qos,
+    map_topic_, latched_qos,
     [this](nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg) {mapCallback(msg);});
+  if (use_costmap_) {
+    costmap_sub_ = create_subscription<nav_msgs::msg::OccupancyGrid>(
+      costmap_topic_, latched_qos,
+      [this](nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg) {costmapCallback(msg);});
+  }
 
   tf_buffer_ = std::make_unique<tf2_ros::Buffer>(get_clock());
   tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_buffer_);
@@ -111,6 +116,11 @@ ExplorerNode::ExplorerNode(const rclcpp::NodeOptions & options)
   } else {
     RCLCPP_INFO(get_logger(), "Call ~/start to begin exploring");
   }
+}
+
+void ExplorerNode::costmapCallback(nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg)
+{
+  costmap_ = msg;
 }
 
 std::optional<geometry_msgs::msg::Pose> ExplorerNode::getRobotPose()
@@ -183,6 +193,13 @@ void ExplorerNode::declareParameters()
   map_save_path_ = declare_parameter("map_save_path", "");
   read_only.description = "nav2_map_server SaveMap service";
   map_saver_service_ = declare_parameter("map_saver_service", "map_saver/save_map", read_only);
+
+  // Advanced goal selection
+  read_only.description = "Pick goals away from obstacles using the Nav2 global costmap";
+  use_costmap_ = declare_parameter("use_costmap", false, read_only);
+  read_only.description = "nav_msgs/OccupancyGrid version of the Nav2 global costmap";
+  costmap_topic_ = declare_parameter("costmap_topic", "global_costmap/costmap", read_only);
+  costmap_max_cost_ = declare_parameter("costmap_max_cost", 70);
 
 }
 
@@ -280,9 +297,19 @@ void ExplorerNode::explorationStep()
 std::optional<ExplorerNode::Candidate> ExplorerNode::selectFrontier(
   const std::vector<Frontier> & frontiers, const GridMap & grid, const Point2D & robot)
 {
+  std::optional<GridMap> costmap;
+  if (use_costmap_ && costmap_) {
+    costmap = toGridMap(*costmap_);
+  }
+
   GoalConstraints constraints;
   constraints.robot = robot;
   constraints.min_distance = min_goal_distance_;
+  if (costmap) {
+    // Slide the goal along the frontier, away from obstacles.
+    constraints.costmap = &*costmap;
+    constraints.max_cost = costmap_max_cost_;
+  }
 
   std::optional<Candidate> best;
   frontier_count_ = 0;

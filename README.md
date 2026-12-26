@@ -86,6 +86,9 @@ All names are relative to the node, e.g. `/frontier_explorer/start`.
 | `save_map_on_finish` | `false` | Save the map through `map_saver_service` when done |
 | `map_save_path` | `""` | Output path without extension |
 | `map_saver_service` | `map_saver/save_map` | nav2_map_server `SaveMap` service |
+| `use_costmap` | `false` | Keep goals out of the Nav2 costmap inflation |
+| `costmap_topic` | `global_costmap/costmap` | Costmap as `nav_msgs/OccupancyGrid` |
+| `costmap_max_cost` | `70` | Highest acceptable cost (0..100; inscribed = 99) |
 
 ### Simulation demo
 
