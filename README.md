@@ -50,6 +50,18 @@ ros2 launch frontier_explorer explore.launch.py params_file:=/path/to/my_params.
 Launch arguments: `params_file`, `use_sim_time`, `namespace`, `log_level`
 (`ros2 launch frontier_explorer explore.launch.py --show-args`).
 
+## Services and topics
+
+All names are relative to the node, e.g. `/frontier_explorer/start`.
+
+| Name | Type | Description |
+|------|------|-------------|
+| `~/start` | `std_srvs/srv/Trigger` | Start exploring, or resume after `~/pause` |
+| `~/pause` | `std_srvs/srv/Trigger` | Stop driving, keep the blacklist and start pose |
+| `~/stop` | `std_srvs/srv/Trigger` | Stop and go back to idle |
+| `~/status` | `frontier_explorer_msgs/msg/ExplorationStatus` | State, frontier count, known area, elapsed time |
+| `~/frontiers` | `visualization_msgs/msg/MarkerArray` | Frontier markers for RViz |
+
 ## Parameters
 
 | Parameter | Default | Description |
@@ -69,6 +81,11 @@ Launch arguments: `params_file`, `use_sim_time`, `namespace`, `log_level`
 | `min_goal_distance` | `0.75` | Goal cells closer to the robot are skipped [m] |
 | `behavior_tree` | `""` | Nav2 behavior tree XML; empty = Nav2 default |
 | `visualize` | `true` | Publish frontier markers on `~/frontiers` |
+| `start_immediately` | `true` | Start exploring on startup; `false` waits for `~/start` |
+| `return_to_home` | `false` | Drive back to the start pose when done |
+| `save_map_on_finish` | `false` | Save the map through `map_saver_service` when done |
+| `map_save_path` | `""` | Output path without extension |
+| `map_saver_service` | `map_saver/save_map` | nav2_map_server `SaveMap` service |
 
 ### Simulation demo
 
