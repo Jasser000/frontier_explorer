@@ -26,6 +26,7 @@ using frontier_explorer::GoalConstraints;
 using frontier_explorer::GridMap;
 using frontier_explorer::Point2D;
 using frontier_explorer::classify;
+using frontier_explorer::countUnknownInRadius;
 using frontier_explorer::findFrontiers;
 using frontier_explorer::pickGoal;
 
@@ -228,4 +229,22 @@ TEST(PickGoal, SkipsCellsWithHighCost)
 
   costmap.data = {99, 99, 99, 99, 99};
   EXPECT_FALSE(pickGoal(makeLineFrontier(), constraints).has_value());
+}
+
+TEST(InformationGain, CountsOnlyUnknownCellsInsideRadius)
+{
+  GridMap map = makeGrid(21, 21, kFree);
+  fillRect(map, 11, 0, 20, 20, kUnknown);  // right half unknown
+  // Expected: the cells of a radius-2 disc around cell (10, 10) that lie in x >= 11.
+  const std::size_t count = countUnknownInRadius(map, Point2D{10.5, 10.5}, 2.0);
+  std::size_t expected = 0;
+  for (int dy = -2; dy <= 2; ++dy) {
+    for (int dx = 1; dx <= 2; ++dx) {
+      if (dx * dx + dy * dy <= 4) {
+        ++expected;
+      }
+    }
+  }
+  EXPECT_EQ(count, expected);
+  EXPECT_EQ(countUnknownInRadius(map, Point2D{2.5, 2.5}, 2.0), 0u);
 }
