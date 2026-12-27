@@ -91,6 +91,7 @@ All names are relative to the node, e.g. `/frontier_explorer/start`.
 | `costmap_max_cost` | `70` | Highest acceptable cost (0..100; inscribed = 99) |
 | `information_gain_weight` | `0.0` | Cost reduction per m² of unknown area near the goal; 0 = off |
 | `information_gain_radius` | `1.0` | Radius for counting unknown cells [m] |
+| `boundary` | none | Polygon `[x1, y1, x2, y2, x3, y3, ...]` in `global_frame` [m]; frontiers outside are ignored |
 
 ### Simulation demo
 
