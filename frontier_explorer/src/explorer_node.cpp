@@ -579,7 +579,7 @@ void ExplorerNode::startExploration()
 
 void ExplorerNode::onStart(const Trigger::Request::SharedPtr, Trigger::Response::SharedPtr res)
 {
-    if (!timer_) {
+  if (!timer_) {
     res->success = false;
     res->message = "Node is not active";
     return;
