@@ -10,6 +10,7 @@ find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_components REQUIRED)
 find_package(rclcpp_action REQUIRED)
+find_package(rclcpp_lifecycle REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav2_msgs REQUIRED)
@@ -30,6 +31,7 @@ target_include_directories(frontier_search PUBLIC
   $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
 )
 
+# --- Library containing the node -------------------------------------------
 add_library(${PROJECT_NAME} SHARED
   src/explorer_node.cpp
 )
@@ -43,6 +45,7 @@ target_link_libraries(${PROJECT_NAME} PUBLIC
   frontier_search
   rclcpp::rclcpp
   rclcpp_action::rclcpp_action
+  rclcpp_lifecycle::rclcpp_lifecycle
   ${nav_msgs_TARGETS}
   ${geometry_msgs_TARGETS}
   ${nav2_msgs_TARGETS}
@@ -84,6 +87,7 @@ if(BUILD_TESTING)
   # a copyright and license is added to all source files
   set(ament_cmake_cpplint_FOUND TRUE)
   ament_lint_auto_find_test_dependencies()
+
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(test_frontier_search test/test_frontier_search.cpp)
   target_link_libraries(test_frontier_search frontier_search)
@@ -91,7 +95,7 @@ endif()
 
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
 ament_export_dependencies(
-  rclcpp rclcpp_action rclcpp_components nav_msgs geometry_msgs nav2_msgs
+  rclcpp rclcpp_action rclcpp_components rclcpp_lifecycle nav_msgs geometry_msgs nav2_msgs
   visualization_msgs std_srvs tf2 tf2_ros tf2_geometry_msgs frontier_explorer_msgs
 )
 

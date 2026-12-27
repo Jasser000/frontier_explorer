@@ -47,8 +47,18 @@ interface names to your robot, then:
 ros2 launch frontier_explorer explore.launch.py params_file:=/path/to/my_params.yaml
 ```
 
-Launch arguments: `params_file`, `use_sim_time`, `namespace`, `log_level`
+Launch arguments: `params_file`, `use_sim_time`, `namespace`, `log_level`, `autostart`
 (`ros2 launch frontier_explorer explore.launch.py --show-args`).
+
+### Lifecycle
+
+`frontier_explorer` is a lifecycle node. The launch file starts a Nav2 lifecycle manager
+that configures and activates it. To do this yourself, launch with `autostart:=false`:
+
+```bash
+ros2 lifecycle set /frontier_explorer configure
+ros2 lifecycle set /frontier_explorer activate
+```
 
 ## Services and topics
 

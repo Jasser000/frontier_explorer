@@ -28,6 +28,8 @@
 #include "nav_msgs/msg/occupancy_grid.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
+#include "rclcpp_lifecycle/lifecycle_node.hpp"
+#include "rclcpp_lifecycle/lifecycle_publisher.hpp"
 #include "std_srvs/srv/trigger.hpp"
 #include "tf2_ros/buffer.h"
 #include "tf2_ros/transform_listener.h"
@@ -36,17 +38,25 @@
 namespace frontier_explorer
 {
 
-class ExplorerNode : public rclcpp::Node
+class ExplorerNode : public rclcpp_lifecycle::LifecycleNode
 {
 public:
   using NavigateToPose = nav2_msgs::action::NavigateToPose;
   using GoalHandle = rclcpp_action::ClientGoalHandle<NavigateToPose>;
   using Status = frontier_explorer_msgs::msg::ExplorationStatus;
   using Trigger = std_srvs::srv::Trigger;
+  using CallbackReturn = rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::CallbackReturn;
 
   enum class State { kIdle, kExploring, kNavigating, kPaused, kReturningHome, kFinished };
 
   explicit ExplorerNode(const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
+
+  // Lifecycle transitions
+  CallbackReturn on_configure(const rclcpp_lifecycle::State & state) override;
+  CallbackReturn on_activate(const rclcpp_lifecycle::State & state) override;
+  CallbackReturn on_deactivate(const rclcpp_lifecycle::State & state) override;
+  CallbackReturn on_cleanup(const rclcpp_lifecycle::State & state) override;
+  CallbackReturn on_shutdown(const rclcpp_lifecycle::State & state) override;
 
 private:
   /// A frontier chosen as the next goal, with the exact point to send to Nav2.
@@ -58,6 +68,7 @@ private:
   };
 
   void declareParameters();
+  void releaseInterfaces();
   void mapCallback(nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg);
   void costmapCallback(nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg);
   void explorationStep();
@@ -121,8 +132,8 @@ private:
   // ROS interfaces
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr map_sub_;
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr costmap_sub_;
-  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr marker_pub_;
-  rclcpp::Publisher<Status>::SharedPtr status_pub_;
+  rclcpp_lifecycle::LifecyclePublisher<visualization_msgs::msg::MarkerArray>::SharedPtr marker_pub_;
+  rclcpp_lifecycle::LifecyclePublisher<Status>::SharedPtr status_pub_;
   rclcpp_action::Client<NavigateToPose>::SharedPtr nav_client_;
   rclcpp::Client<nav2_msgs::srv::SaveMap>::SharedPtr save_map_client_;
   rclcpp::Service<Trigger>::SharedPtr start_srv_;
