@@ -260,7 +260,7 @@ void ExplorerNode::explorationStep()
     RCLCPP_WARN_THROTTLE(
       get_logger(), *get_clock(), 5000, "Waiting for action server '%s'...",
       navigate_action_.c_str());
-      publishStatus();
+    publishStatus();
     return;
   }
   if (state_ == State::kNavigating) {
@@ -304,6 +304,7 @@ void ExplorerNode::explorationStep()
   empty_maps_ = 0;
   sendGoal(makeGoalPose(best->goal, *robot), *robot);
   state_ = State::kNavigating;
+  publishStatus();
 }
 
 std::optional<ExplorerNode::Candidate> ExplorerNode::selectFrontier(
