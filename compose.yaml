@@ -1,0 +1,50 @@
+# docker compose up demo       simulation + exploration, headless
+# docker compose up explorer   frontier_explorer alone, next to your robot's SLAM and Nav2
+#
+# Both use the host network, so `ros2 topic list` and RViz on the host see the containers.
+# Variables (set them in the shell or in a .env file):
+#   demo:     ROBOT=tb3|tb4  RVIZ=True
+#   explorer: EXPLORER_PARAMS=/path/to/params.yaml  USE_SIM_TIME=true
+#   both:     ROS_DOMAIN_ID=0
+
+x-ros: &ros
+  network_mode: host   # nodes in the container and on the host discover each other
+  ipc: host            # DDS shared-memory transport between host and containers
+  init: true           # reap orphaned processes; ros2 launch is not meant to be PID 1
+  stop_signal: SIGINT  # `docker compose stop` = Ctrl-C: nodes shut down cleanly
+  stop_grace_period: 30s
+  # Your user, not root: DDS shared memory only works between processes of the same user.
+  user: ${HOST_UID:-1000}:${HOST_GID:-1000}
+  environment: &ros-env
+    HOME: /tmp         # ROS and Gazebo write logs and caches there
+    ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+
+services:
+  explorer:
+    <<: *ros
+    build:
+      context: .
+      target: core
+    image: frontier_explorer:core
+    profiles: [robot]
+    volumes:
+      - ${EXPLORER_PARAMS:-./frontier_explorer/config/params.yaml}:/params.yaml:ro
+    command: >
+      ros2 launch frontier_explorer explore.launch.py
+      params_file:=/params.yaml use_sim_time:=${USE_SIM_TIME:-false}
+
+  demo:
+    <<: *ros
+    build:
+      context: .
+      target: demo
+    image: frontier_explorer:demo
+    environment:
+      <<: *ros-env
+      DISPLAY: ${DISPLAY:-:0}
+      LIBGL_ALWAYS_SOFTWARE: "1"
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:ro
+    command: >
+      ros2 launch frontier_explorer_demos sim_explore.launch.py
+      robot:=${ROBOT:-tb3} headless:=True use_rviz:=${RVIZ:-False}
