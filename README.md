@@ -114,6 +114,34 @@ ros2 launch frontier_explorer_demos sim_explore.launch.py robot:=tb3   # or tb4
 Markers: add a MarkerArray display for `/frontier_explorer/frontiers` in RViz
 (green = current goal, blue = candidate, red = blacklisted).
 
+## Docker
+
+No ROS installation needed, only Docker with the compose plugin:
+
+```bash
+git clone https://github.com/Jasser000/frontier_explorer.git
+cd frontier_explorer
+docker compose up demo
+```
+
+This builds the `demo` image the first time (about 6 GB), then starts a headless
+TurtleBot3 simulation with SLAM, Nav2 and the explorer. The containers use the host
+network, so `ros2 topic list` and RViz on the host see them.
+
+| Variable | Default | Effect |
+|----------|---------|--------|
+| `ROBOT` | `tb3` | `tb3`, or `tb4` for a larger world (downloads its model from Gazebo at every start) |
+| `RVIZ` | `False` | `True` opens RViz from the container (Linux: run `xhost +local:` first; WSL2 works as is) |
+| `ROS_DOMAIN_ID` | `0` | ROS 2 domain of the containers |
+
+Example: `RVIZ=True docker compose up demo`.
+
+On a robot that already runs SLAM and Nav2, the `core` image contains only the explorer:
+
+```bash
+EXPLORER_PARAMS=/path/to/my_params.yaml docker compose up explorer
+```
+
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).
