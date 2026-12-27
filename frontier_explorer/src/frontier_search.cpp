@@ -240,6 +240,25 @@ std::size_t countUnknownInRadius(const GridMap & map, const Point2D & center, do
   return count;
 }
 
+bool pointInPolygon(const Point2D & p, const std::vector<Point2D> & polygon)
+{
+  if (polygon.size() < 3) {
+    return true;
+  }
+  bool inside = false;
+  for (std::size_t i = 0, j = polygon.size() - 1; i < polygon.size(); j = i++) {
+    const Point2D & a = polygon[i];
+    const Point2D & b = polygon[j];
+    // Does a horizontal ray from p to +x cross the edge a-b?
+    if ((a.y > p.y) != (b.y > p.y) &&
+      p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x)
+    {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
 std::optional<Point2D> pickGoal(const Frontier & frontier, const GoalConstraints & constraints)
 {
   std::vector<Point2D> cells = frontier.cells;
