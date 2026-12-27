@@ -31,6 +31,7 @@ def generate_launch_description():
     use_sim_time = LaunchConfiguration('use_sim_time')
     params_file = LaunchConfiguration('params_file')
     log_level = LaunchConfiguration('log_level')
+    autostart = LaunchConfiguration('autostart')
 
     return LaunchDescription([
         DeclareLaunchArgument(
@@ -45,6 +46,9 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'log_level', default_value='info',
             description='debug, info, warn, error'),
+        DeclareLaunchArgument(
+            'autostart', default_value='true',
+            description='Configure and activate frontier_explorer automatically'),
 
         Node(
             package='frontier_explorer',
@@ -56,5 +60,21 @@ def generate_launch_description():
             # Nav2 convention: in a namespace, TF lives on <ns>/tf, not on /tf.
             remappings=[('/tf', 'tf'), ('/tf_static', 'tf_static')],
             arguments=['--ros-args', '--log-level', log_level],
+        ),
+
+        # Drives the lifecycle transitions configure -> activate, like Nav2.
+        Node(
+            package='nav2_lifecycle_manager',
+            executable='lifecycle_manager',
+            name='lifecycle_manager_exploration',
+            namespace=namespace,
+            output='screen',
+            parameters=[{
+                'use_sim_time': use_sim_time,
+                'autostart': autostart,
+                'node_names': ['frontier_explorer'],
+                # frontier_explorer does not implement Nav2's bond heartbeat.
+                'bond_timeout': 0.0,
+            }],
         ),
     ])

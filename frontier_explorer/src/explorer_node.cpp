@@ -70,11 +70,16 @@ geometry_msgs::msg::Pose makeGoalPose(const Point2D & goal, const geometry_msgs:
 }  // namespace
 
 ExplorerNode::ExplorerNode(const rclcpp::NodeOptions & options)
-: rclcpp::Node("frontier_explorer", options)
+: rclcpp_lifecycle::LifecycleNode("frontier_explorer", options)
 {
+  // Only parameters are declared here, so that tools can list and set them while the
+  // node is still unconfigured. Everything else is created in on_configure().
   start_time_ = now();
   declareParameters();
+}
 
+ExplorerNode::CallbackReturn ExplorerNode::on_configure(const rclcpp_lifecycle::State &)
+{
   // The map is latched by SLAM: subscribe TRANSIENT_LOCAL to get the last map immediately.
   auto latched_qos = rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable();
   map_sub_ = create_subscription<nav_msgs::msg::OccupancyGrid>(
@@ -104,18 +109,74 @@ ExplorerNode::ExplorerNode(const rclcpp::NodeOptions & options)
   pause_srv_ = create_service<Trigger>(
     "~/pause", std::bind(&ExplorerNode::onPause, this, _1, _2));
 
+  RCLCPP_INFO(
+    get_logger(), "Configured (map: '%s', frames: '%s' -> '%s', %.2f Hz)",
+    map_topic_.c_str(), global_frame_.c_str(), robot_base_frame_.c_str(), planner_frequency_);
+  return CallbackReturn::SUCCESS;
+}
+
+ExplorerNode::CallbackReturn ExplorerNode::on_activate(const rclcpp_lifecycle::State &)
+{
+  marker_pub_->on_activate();
+  status_pub_->on_activate();
+
   // create_timer uses the node clock, so it follows /clock when use_sim_time is true.
   const auto period = std::chrono::duration<double>(1.0 / planner_frequency_);
   timer_ = create_timer(period, [this]() {explorationStep();});
 
-  RCLCPP_INFO(
-    get_logger(), "Frontier explorer ready (map: '%s', frames: '%s' -> '%s', %.2f Hz)",
-    map_topic_.c_str(), global_frame_.c_str(), robot_base_frame_.c_str(), planner_frequency_);
   if (start_immediately_) {
     startExploration();
   } else {
-    RCLCPP_INFO(get_logger(), "Call ~/start to begin exploring");
+    state_ = State::kIdle;
+    RCLCPP_INFO(get_logger(), "Active; call ~/start to begin exploring");
   }
+  return CallbackReturn::SUCCESS;
+}
+
+ExplorerNode::CallbackReturn ExplorerNode::on_deactivate(const rclcpp_lifecycle::State &)
+{
+  cancelCurrentGoal();
+  timer_.reset();
+  state_ = State::kIdle;
+  marker_pub_->on_deactivate();
+  status_pub_->on_deactivate();
+  RCLCPP_INFO(get_logger(), "Deactivated");
+  return CallbackReturn::SUCCESS;
+}
+
+ExplorerNode::CallbackReturn ExplorerNode::on_cleanup(const rclcpp_lifecycle::State &)
+{
+  releaseInterfaces();
+  RCLCPP_INFO(get_logger(), "Cleaned up");
+  return CallbackReturn::SUCCESS;
+}
+
+ExplorerNode::CallbackReturn ExplorerNode::on_shutdown(const rclcpp_lifecycle::State &)
+{
+  cancelCurrentGoal();
+  releaseInterfaces();
+  return CallbackReturn::SUCCESS;
+}
+
+void ExplorerNode::releaseInterfaces()
+{
+  timer_.reset();
+  start_srv_.reset();
+  stop_srv_.reset();
+  pause_srv_.reset();
+  save_map_client_.reset();
+  nav_client_.reset();
+  status_pub_.reset();
+  marker_pub_.reset();
+  tf_listener_.reset();
+  tf_buffer_.reset();
+  costmap_sub_.reset();
+  map_sub_.reset();
+  map_.reset();
+  costmap_.reset();
+  last_empty_map_.reset();
+  goal_handle_.reset();
+  state_ = State::kIdle;
 }
 
 void ExplorerNode::costmapCallback(nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg)
@@ -470,7 +531,7 @@ void ExplorerNode::checkProgress(const geometry_msgs::msg::Pose & robot)
 void ExplorerNode::cancelCurrentGoal()
 {
   ++goal_seq_;  // ignore every callback of the goal we are canceling
-  if (goal_handle_) {
+  if (goal_handle_ && nav_client_) {
     nav_client_->async_cancel_goal(goal_handle_);
     goal_handle_.reset();
   }
