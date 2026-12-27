@@ -679,6 +679,29 @@ void ExplorerNode::publishMarkers(
     array.markers.push_back(goal);
     ++id;
   }
+
+  if (!boundary_.empty()) {
+    // Show the exploration boundary as a closed yellow line.
+    visualization_msgs::msg::Marker line;
+    line.header.frame_id = global_frame_;
+    line.header.stamp = stamp;
+    line.ns = "boundary";
+    line.id = 0;
+    line.type = visualization_msgs::msg::Marker::LINE_STRIP;
+    line.action = visualization_msgs::msg::Marker::ADD;
+    line.pose.orientation.w = 1.0;
+    line.scale.x = 0.05;
+    line.color.r = 1.0f;
+    line.color.g = 1.0f;
+    line.color.a = 1.0f;
+    for (std::size_t i = 0; i <= boundary_.size(); ++i) {
+      geometry_msgs::msg::Point p;
+      p.x = boundary_[i % boundary_.size()].x;
+      p.y = boundary_[i % boundary_.size()].y;
+      line.points.push_back(p);
+    }
+    array.markers.push_back(line);
+  }
   marker_pub_->publish(array);
 }
 
