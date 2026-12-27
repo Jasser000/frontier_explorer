@@ -32,6 +32,7 @@ def generate_launch_description():
 
     headless = LaunchConfiguration('headless')
     use_rviz = LaunchConfiguration('use_rviz')
+    rviz_config_file = LaunchConfiguration('rviz_config_file')
 
     def simulation(robot):
         return IncludeLaunchDescription(
@@ -41,6 +42,7 @@ def generate_launch_description():
                 'slam': 'True',
                 'headless': headless,
                 'use_rviz': use_rviz,
+                'rviz_config_file': rviz_config_file,
             }.items(),
             condition=LaunchConfigurationEquals('robot', robot),
         )
@@ -57,6 +59,11 @@ def generate_launch_description():
         DeclareLaunchArgument('robot', default_value='tb3', description='tb3 or tb4'),
         DeclareLaunchArgument('headless', default_value='False', description='Hide Gazebo'),
         DeclareLaunchArgument('use_rviz', default_value='True', description='Start RViz'),
+        DeclareLaunchArgument(
+            'rviz_config_file',
+            default_value=os.path.join(
+                get_package_share_directory('frontier_explorer_demos'), 'rviz', 'explore.rviz'),
+            description='RViz view: map, frontiers, plan, laser scan and robot'),
         # Not called 'params_file': launch arguments are visible to every included
         # launch file, and nav2_bringup would load our file instead of its own.
         DeclareLaunchArgument(
