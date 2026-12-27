@@ -4,6 +4,11 @@ Robot-agnostic, frontier-based autonomous exploration for ROS 2 and Nav2.
 The robot drives itself to the boundary between known and unknown space until the whole
 environment is mapped.
 
+![TurtleBot4 exploring an unknown depot: the map grows as the robot drives to frontiers](docs/media/exploration.gif)
+
+*TurtleBot4 in simulation, 20x speed. Green: current goal, blue: other frontiers, pink:
+planned path.*
+
 > **Status:** under development. The API and parameters may change.
 
 ## Requirements
@@ -111,8 +116,8 @@ Requires `nav2_bringup` and the TurtleBot simulation packages:
 ros2 launch frontier_explorer_demos sim_explore.launch.py robot:=tb3   # or tb4
 ```
 
-Markers: add a MarkerArray display for `/frontier_explorer/frontiers` in RViz
-(green = current goal, blue = candidate, red = blacklisted).
+RViz opens with the frontiers visible (green = current goal, blue = candidate, red =
+blacklisted). Use `rviz_config_file:=...` for your own view.
 
 ## Docker
 
