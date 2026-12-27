@@ -203,6 +203,16 @@ void ExplorerNode::declareParameters()
   information_gain_weight_ = declare_parameter("information_gain_weight", 0.0);
   information_gain_radius_ = declare_parameter("information_gain_radius", 1.0);
 
+  const auto boundary = declare_parameter("boundary", std::vector<double>{});
+  if (boundary.size() >= 6 && boundary.size() % 2 == 0) {
+    for (std::size_t i = 0; i < boundary.size(); i += 2) {
+      boundary_.push_back(Point2D{boundary[i], boundary[i + 1]});
+    }
+  } else if (!boundary.empty()) {
+    RCLCPP_WARN(
+      get_logger(), "Ignoring 'boundary': expected [x1, y1, x2, y2, x3, y3, ...] (>= 3 points)");
+  }
+
 }
 
 void ExplorerNode::mapCallback(nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg)
@@ -321,7 +331,7 @@ std::optional<ExplorerNode::Candidate> ExplorerNode::selectFrontier(
       continue;
     }
     const Point2D goal = *goal_cell;
-    if (isBlacklisted(goal)) {
+    if (isBlacklisted(goal) || !pointInPolygon(goal, boundary_)) {
       continue;
     }
     ++frontier_count_;
@@ -668,6 +678,29 @@ void ExplorerNode::publishMarkers(
     goal.color = cells.color;
     array.markers.push_back(goal);
     ++id;
+  }
+
+  if (!boundary_.empty()) {
+    // Show the exploration boundary as a closed yellow line.
+    visualization_msgs::msg::Marker line;
+    line.header.frame_id = global_frame_;
+    line.header.stamp = stamp;
+    line.ns = "boundary";
+    line.id = 0;
+    line.type = visualization_msgs::msg::Marker::LINE_STRIP;
+    line.action = visualization_msgs::msg::Marker::ADD;
+    line.pose.orientation.w = 1.0;
+    line.scale.x = 0.05;
+    line.color.r = 1.0f;
+    line.color.g = 1.0f;
+    line.color.a = 1.0f;
+    for (std::size_t i = 0; i <= boundary_.size(); ++i) {
+      geometry_msgs::msg::Point p;
+      p.x = boundary_[i % boundary_.size()].x;
+      p.y = boundary_[i % boundary_.size()].y;
+      line.points.push_back(p);
+    }
+    array.markers.push_back(line);
   }
   marker_pub_->publish(array);
 }

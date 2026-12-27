@@ -29,6 +29,7 @@ using frontier_explorer::classify;
 using frontier_explorer::countUnknownInRadius;
 using frontier_explorer::findFrontiers;
 using frontier_explorer::pickGoal;
+using frontier_explorer::pointInPolygon;
 
 namespace
 {
@@ -214,23 +215,7 @@ TEST(PickGoal, SkipsCellsTooCloseToRobot)
   EXPECT_FALSE(pickGoal(makeLineFrontier(), constraints).has_value());
 }
 
-TEST(PickGoal, SkipsCellsWithHighCost)
-{
-  GridMap costmap = makeGrid(5, 1, 0);
-  costmap.data = {60, 90, 99, 90, 40};
-
-  GoalConstraints constraints;
-  constraints.robot = Point2D{2.5, -10.0};
-  constraints.costmap = &costmap;
-  constraints.max_cost = 50;
-  const auto goal = pickGoal(makeLineFrontier(), constraints);
-  ASSERT_TRUE(goal.has_value());
-  EXPECT_DOUBLE_EQ(goal->x, 4.5);  // closest cell to the centroid with cost <= 50
-
-  costmap.data = {99, 99, 99, 99, 99};
-  EXPECT_FALSE(pickGoal(makeLineFrontier(), constraints).has_value());
-}
-
+// --- Goal scoring and filtering helpers -------------------------------------
 TEST(InformationGain, CountsOnlyUnknownCellsInsideRadius)
 {
   GridMap map = makeGrid(21, 21, kFree);
@@ -247,4 +232,35 @@ TEST(InformationGain, CountsOnlyUnknownCellsInsideRadius)
   }
   EXPECT_EQ(count, expected);
   EXPECT_EQ(countUnknownInRadius(map, Point2D{2.5, 2.5}, 2.0), 0u);
+}
+
+TEST(Polygon, InsideOutside)
+{
+  const std::vector<Point2D> square{{0.0, 0.0}, {4.0, 0.0}, {4.0, 4.0}, {0.0, 4.0}};
+  EXPECT_TRUE(pointInPolygon(Point2D{2.0, 2.0}, square));
+  EXPECT_FALSE(pointInPolygon(Point2D{5.0, 2.0}, square));
+  EXPECT_FALSE(pointInPolygon(Point2D{-0.1, 3.9}, square));
+}
+
+TEST(Polygon, TooFewVerticesMeansNoBoundary)
+{
+  EXPECT_TRUE(pointInPolygon(Point2D{100.0, -3.0}, {}));
+  EXPECT_TRUE(pointInPolygon(Point2D{100.0, -3.0}, {{0.0, 0.0}, {1.0, 1.0}}));
+}
+
+TEST(PickGoal, SkipsCellsWithHighCost)
+{
+  GridMap costmap = makeGrid(5, 1, 0);
+  costmap.data = {60, 90, 99, 90, 40};
+
+  GoalConstraints constraints;
+  constraints.robot = Point2D{2.5, -10.0};
+  constraints.costmap = &costmap;
+  constraints.max_cost = 50;
+  const auto goal = pickGoal(makeLineFrontier(), constraints);
+  ASSERT_TRUE(goal.has_value());
+  EXPECT_DOUBLE_EQ(goal->x, 4.5);  // closest cell to the centroid with cost <= 50
+
+  costmap.data = {99, 99, 99, 99, 99};
+  EXPECT_FALSE(pickGoal(makeLineFrontier(), constraints).has_value());
 }
