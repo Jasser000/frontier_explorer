@@ -203,6 +203,16 @@ void ExplorerNode::declareParameters()
   information_gain_weight_ = declare_parameter("information_gain_weight", 0.0);
   information_gain_radius_ = declare_parameter("information_gain_radius", 1.0);
 
+  const auto boundary = declare_parameter("boundary", std::vector<double>{});
+  if (boundary.size() >= 6 && boundary.size() % 2 == 0) {
+    for (std::size_t i = 0; i < boundary.size(); i += 2) {
+      boundary_.push_back(Point2D{boundary[i], boundary[i + 1]});
+    }
+  } else if (!boundary.empty()) {
+    RCLCPP_WARN(
+      get_logger(), "Ignoring 'boundary': expected [x1, y1, x2, y2, x3, y3, ...] (>= 3 points)");
+  }
+
 }
 
 void ExplorerNode::mapCallback(nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg)
@@ -321,7 +331,7 @@ std::optional<ExplorerNode::Candidate> ExplorerNode::selectFrontier(
       continue;
     }
     const Point2D goal = *goal_cell;
-    if (isBlacklisted(goal)) {
+    if (isBlacklisted(goal) || !pointInPolygon(goal, boundary_)) {
       continue;
     }
     ++frontier_count_;
