@@ -273,7 +273,6 @@ void ExplorerNode::declareParameters()
     RCLCPP_WARN(
       get_logger(), "Ignoring 'boundary': expected [x1, y1, x2, y2, x3, y3, ...] (>= 3 points)");
   }
-
 }
 
 void ExplorerNode::mapCallback(nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg)
@@ -567,7 +566,6 @@ void ExplorerNode::finishExploration(const geometry_msgs::msg::Pose & robot)
   saveMap();
 }
 
-
 void ExplorerNode::startExploration()
 {
   blacklist_.clear();
@@ -581,6 +579,11 @@ void ExplorerNode::startExploration()
 
 void ExplorerNode::onStart(const Trigger::Request::SharedPtr, Trigger::Response::SharedPtr res)
 {
+    if (!timer_) {
+    res->success = false;
+    res->message = "Node is not active";
+    return;
+  }
   switch (state_) {
     case State::kPaused:
       state_ = State::kExploring;  // resume: keep the blacklist and the start pose
@@ -617,6 +620,11 @@ void ExplorerNode::onPause(const Trigger::Request::SharedPtr, Trigger::Response:
 
 void ExplorerNode::onStop(const Trigger::Request::SharedPtr, Trigger::Response::SharedPtr res)
 {
+  if (!timer_) {
+    res->success = false;
+    res->message = "Node is not active";
+    return;
+  }
   cancelCurrentGoal();
   state_ = State::kIdle;
   res->success = true;
