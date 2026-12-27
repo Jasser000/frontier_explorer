@@ -1,0 +1,7 @@
+# Only the packages and docker/ are needed to build the images.
+.git
+.github
+**/build
+**/install
+**/log
+docs
