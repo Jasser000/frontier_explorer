@@ -200,6 +200,8 @@ void ExplorerNode::declareParameters()
   read_only.description = "nav_msgs/OccupancyGrid version of the Nav2 global costmap";
   costmap_topic_ = declare_parameter("costmap_topic", "global_costmap/costmap", read_only);
   costmap_max_cost_ = declare_parameter("costmap_max_cost", 70);
+  information_gain_weight_ = declare_parameter("information_gain_weight", 0.0);
+  information_gain_radius_ = declare_parameter("information_gain_radius", 1.0);
 
 }
 
@@ -326,7 +328,14 @@ std::optional<ExplorerNode::Candidate> ExplorerNode::selectFrontier(
 
     // Lower cost is better: close frontiers are cheap, long frontiers promise more area.
     const double length = static_cast<double>(f.size()) * grid.resolution;
-    const double cost = distance_weight_ * f.distance - size_weight_ * length;
+    double cost = distance_weight_ * f.distance - size_weight_ * length;
+    if (information_gain_weight_ > 0.0) {
+      // Information gain: unknown area visible from the goal [m^2].
+      const double unknown_area = static_cast<double>(
+        countUnknownInRadius(grid, goal, information_gain_radius_)) *
+        grid.resolution * grid.resolution;
+      cost -= information_gain_weight_ * unknown_area;
+    }
     if (!best || cost < best->cost) {
       best = Candidate{&f, goal, cost};
     }

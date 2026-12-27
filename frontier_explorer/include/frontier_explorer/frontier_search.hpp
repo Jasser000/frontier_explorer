@@ -96,5 +96,9 @@ struct GoalConstraints
 /// Empty when no cell of this frontier is acceptable.
 std::optional<Point2D> pickGoal(const Frontier & frontier, const GoalConstraints & constraints);
 
+/// Number of unknown cells within `radius` [m] of `center`: an estimate of how much
+/// new area the robot would see from there ("information gain").
+std::size_t countUnknownInRadius(const GridMap & map, const Point2D & center, double radius);
+
 }  // namespace frontier_explorer
 #endif  // FRONTIER_EXPLORER__FRONTIER_SEARCH_HPP_

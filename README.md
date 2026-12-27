@@ -89,6 +89,8 @@ All names are relative to the node, e.g. `/frontier_explorer/start`.
 | `use_costmap` | `false` | Keep goals out of the Nav2 costmap inflation |
 | `costmap_topic` | `global_costmap/costmap` | Costmap as `nav_msgs/OccupancyGrid` |
 | `costmap_max_cost` | `70` | Highest acceptable cost (0..100; inscribed = 99) |
+| `information_gain_weight` | `0.0` | Cost reduction per m² of unknown area near the goal; 0 = off |
+| `information_gain_radius` | `1.0` | Radius for counting unknown cells [m] |
 
 ### Simulation demo
 
